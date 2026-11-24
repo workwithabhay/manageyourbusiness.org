@@ -1,0 +1,268 @@
+# Database Schema & Indexing Design
+
+## 1. Schema Specifications
+
+The MongoDB database utilizes 14 specialized collections engineered for high concurrency, zero data corruption, distributed clustering, and multi-tenant isolation.
+
+### `users`
+Represents verified and pending identities across the platform.
+```typescript
+{
+  _id: ObjectId,
+  name: string,
+  email: string,           // Unique, lowercase, trimmed
+  phone?: string,
+  isEmailVerified: boolean, // default: false
+  platformRole?: 'SUPER_ADMIN' | null,
+  status: 'PENDING' | 'ACTIVE' | 'SUSPENDED',
+  lastLoginAt?: Date,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `pending_registrations`
+Buffers validated onboarding details during registration until email verification.
+```typescript
+{
+  _id: ObjectId,
+  email: string,           // Unique, lowercase, trimmed
+  name: string,
+  phone?: string,
+  businessName: string,
+  businessCategory: 'Gym & Fitness' | 'PG' | 'Hostel' | 'Library' | 'Yoga' | 'Other',
+  address: { street?: string, city: string, state: string, pinCode: string, country: string, timezone: string },
+  description?: string,
+  expiresAt: Date,         // TTL index cleans up abandoned attempts after 24h
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `tenants`
+Independent business organizations (Gym, PG, Hostel, Library, etc.).
+```typescript
+{
+  _id: ObjectId,
+  name: string,
+  slug: string,            // Unique URL slug
+  category: 'Gym & Fitness' | 'PG' | 'Hostel' | 'Library' | 'Yoga' | 'Other',
+  ownerUserId: ObjectId,   // ref: 'User'
+  status: 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED',
+  suspension: {
+    isSuspended: boolean,
+    reason?: string,
+    suspendedAt?: Date,
+    suspendedBy?: ObjectId,
+    reactivatedAt?: Date
+  },
+  address: {
+    street?: string,
+    city: string,
+    state: string,
+    pinCode: string,
+    country: string,
+    timezone: string
+  },
+  logoUrl?: string,
+  description?: string,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `tenant_memberships`
+Role assignments linking users to businesses.
+```typescript
+{
+  _id: ObjectId,
+  userId: ObjectId,        // ref: 'User'
+  tenantId: ObjectId,      // ref: 'Tenant'
+  role: 'OWNER' | 'ADMIN' | 'MANAGER' | 'RECEPTIONIST' | 'TRAINER' | 'ACCOUNTANT',
+  status: 'ACTIVE' | 'INVITED' | 'SUSPENDED',
+  joinedAt: Date,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `branches`
+Physical business locations belonging to a tenant.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,      // ref: 'Tenant'
+  name: string,            // e.g. "Main Branch"
+  isDefault: boolean,
+  address?: { street?: string, city?: string, state?: string, pinCode?: string, country?: string },
+  status: 'ACTIVE' | 'INACTIVE',
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `otp_verifications`
+Short-lived email OTP verification records. Plaintext OTPs are NEVER saved.
+```typescript
+{
+  _id: ObjectId,
+  email: string,
+  otpHash: string,         // HMAC-SHA256 with server pepper
+  purpose: 'REGISTRATION' | 'LOGIN' | 'SUPER_ADMIN_LOGIN',
+  expiresAt: Date,         // 5 minutes from issuance
+  resendCooldownUntil: Date, // 60 seconds from issuance
+  attempts: number,        // max 5 attempts
+  isUsed: boolean,
+  usedAt?: Date,
+  ipAddress?: string,
+  userAgent?: string,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `sessions`
+Authentication sessions bounded by a strict 24-hour absolute ceiling.
+```typescript
+{
+  _id: ObjectId,
+  userId: ObjectId,
+  tenantId?: ObjectId | null,
+  refreshTokenHash: string,      // SHA-256 hash of active refresh token
+  previousTokenHashes: string[], // Hashes of rotated tokens for reuse detection
+  expiresAt: Date,               // Absolute 24h lifetime
+  isRevoked: boolean,
+  revokedAt?: Date,
+  revocationReason?: string,
+  userAgent?: string,
+  ipAddress?: string,
+  lastActiveAt: Date,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `saas_plans`
+Seeded commercial tiers. Monetary amounts are stored in integer paise.
+```typescript
+{
+  _id: ObjectId,
+  planId: 'starter' | 'growth' | 'business',
+  name: string,
+  description: string,
+  amountPaise: number,     // 29900, 79900, 109900 (paise)
+  currency: 'INR',
+  durationDays: number,    // 30, 90, 120
+  features: string[],
+  entitlements: { maxMembers?: number, maxBranches?: number, customBranding?: boolean, analyticsAccess?: boolean, prioritySupport?: boolean },
+  isActive: boolean,
+  displayOrder: number,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `saas_subscriptions`
+Active tenant subscription state machine.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,      // ref: 'Tenant'
+  planId: string,
+  planType: 'TRIAL' | 'PAID',
+  status: 'TRIAL' | 'ACTIVE' | 'PAYMENT_PENDING' | 'PAST_DUE' | 'EXPIRED' | 'CANCELLED' | 'SUSPENDED',
+  startDate: Date,
+  endDate: Date,
+  trialEndsAt?: Date,
+  currentPeriodStart: Date,
+  currentPeriodEnd: Date,
+  autoRenew: boolean,
+  remindersSent: string[], // ['7_DAY', '3_DAY', '1_DAY', '0_DAY']
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `job_locks`
+Distributed mutual exclusion locks for background workers across server clusters.
+```typescript
+{
+  _id: ObjectId,
+  name: string,            // Unique lock name
+  lockedUntil: Date,
+  lockedBy: string,
+  lastAcquiredAt: Date
+}
+```
+
+### `reminder_claims`
+Durable outbox claim records ensuring multi-instance safe notification dispatches.
+```typescript
+{
+  _id: ObjectId,
+  subscriptionId: ObjectId,
+  tenantId: ObjectId,
+  periodEnd: Date,
+  milestone: '7_DAY' | '3_DAY' | '1_DAY' | '0_DAY',
+  status: 'CLAIMED' | 'SENT' | 'FAILED',
+  claimedAt: Date,
+  sentAt?: Date,
+  error?: string
+}
+```
+
+### `audit_logs`
+Tamper-resistant audit trail with a 365-day retention policy.
+```typescript
+{
+  _id: ObjectId,
+  actorId?: ObjectId,
+  actorType: 'USER' | 'SUPER_ADMIN' | 'SYSTEM' | 'ANONYMOUS',
+  tenantId?: ObjectId,
+  action: string,
+  resourceType: string,
+  resourceId?: string,
+  requestId?: string,
+  metadata: Mixed,         // Stripped of secrets/tokens
+  ipAddress?: string,
+  userAgent?: string,
+  createdAt: Date          // TTL index: 365 days
+}
+```
+
+### `email_delivery_logs`
+Transactional delivery tracking with a 90-day retention policy.
+```typescript
+{
+  _id: ObjectId,
+  recipient: string,
+  template: string,
+  provider: 'gmail' | 'zepto' | 'mock',
+  deliveryStatus: 'QUEUED' | 'ACCEPTED' | 'FAILED' | 'DELIVERED',
+  providerMessageId?: string,
+  attemptCount: number,
+  errorDetails?: string,   // Credentials redacted
+  createdAt: Date,         // TTL index: 90 days
+  updatedAt: Date
+}
+```
+
+---
+
+## 2. Database Indexes & Constraints
+
+| Collection | Index Fields | Type / Constraint | Purpose |
+| :--- | :--- | :--- | :--- |
+| `users` | `{ email: 1 }` | Unique | Normalized email lookup |
+| `pending_registrations` | `{ email: 1 }` | Unique | Onboarding staging |
+| `pending_registrations` | `{ expiresAt: 1 }` | TTL (0s) | Auto-cleanup of abandoned registrations |
+| `tenants` | `{ slug: 1 }` | Unique | Workspace URL routing |
+| `tenant_memberships` | `{ userId: 1, tenantId: 1 }` | **Compound Unique** | Multi-membership integrity |
+| `branches` | `{ tenantId: 1, isDefault: 1 }` | Compound | Default branch routing |
+| `otp_verifications` | `{ email: 1, purpose: 1, isUsed: 1 }` | Compound | Fast active OTP matching |
+| `sessions` | `{ refreshTokenHash: 1 }` | Standard | Session lookup on refresh |
+| `sessions` | `{ previousTokenHashes: 1 }` | Standard | Refresh token reuse detection |
+| `job_locks` | `{ name: 1 }` | Unique | Mutual exclusion across instances |
+| `reminder_claims` | `{ subscriptionId: 1, periodEnd: 1, milestone: 1 }` | **Compound Unique** | Zero duplicate reminder guarantee |
+| `audit_logs` | `{ createdAt: 1 }` | TTL (31536000s) | 365-day compliance retention policy |
+| `email_delivery_logs` | `{ createdAt: 1 }` | TTL (7776000s) | 90-day delivery log retention policy |

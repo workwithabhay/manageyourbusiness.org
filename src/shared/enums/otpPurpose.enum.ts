@@ -1,0 +1,6 @@
+export enum OtpPurpose {
+  REGISTRATION = 'REGISTRATION',
+  LOGIN = 'LOGIN',
+  SUPER_ADMIN_LOGIN = 'SUPER_ADMIN_LOGIN'
+}
+
