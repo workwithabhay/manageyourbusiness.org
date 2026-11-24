@@ -71,3 +71,4 @@ export const ReminderClaimModel = model<IReminderClaim>(
   'ReminderClaim',
   reminderClaimSchema
 );
+

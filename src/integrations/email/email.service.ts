@@ -22,6 +22,10 @@ export class EmailService {
     return this.providerInstance;
   }
 
+  public static setProvider(provider: IEmailProvider): void {
+    this.providerInstance = provider;
+  }
+
   /**
    * Dispatches email and writes audit delivery log WITHOUT saving any plaintext OTP or secrets.
    */

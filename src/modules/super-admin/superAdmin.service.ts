@@ -153,8 +153,14 @@ export class SuperAdminService {
       );
     }
 
-    // Mark OTP used
-    await AuthRepository.markOtpUsed(activeOtp._id);
+    // Mark OTP used atomically
+    const consumedOtp = await AuthRepository.markOtpUsed(activeOtp._id);
+    if (!consumedOtp) {
+      throw new ValidationError(
+        'Verification code has already been verified or invalidated.',
+        { code: ErrorCodes.AUTH_OTP_INVALID }
+      );
+    }
 
     let user = await UserModel.findOne({ email: normalizedEmail });
     if (!user) {

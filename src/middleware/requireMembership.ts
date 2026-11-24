@@ -49,3 +49,4 @@ export const requireMembership = async (
     next(error);
   }
 };
+

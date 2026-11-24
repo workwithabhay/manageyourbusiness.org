@@ -247,6 +247,99 @@ Transactional delivery tracking with a 90-day retention policy.
 }
 ```
 
+### `customers`
+Customer directories scoped strictly per business tenant.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,       // ref: 'Tenant'
+  branchId?: ObjectId,      // ref: 'Branch'
+  customerCode: string,     // 'CUST-00001' (Unique per tenant)
+  firstName: string,
+  lastName?: string,
+  fullName: string,
+  email?: string,
+  normalizedEmail?: string, // Sparse indexed per tenant
+  phone: string,
+  normalizedPhone: string,  // Indexed per tenant
+  countryCallingCode: string, // default '+91'
+  gender?: 'MALE' | 'FEMALE' | 'OTHER' | 'PREFER_NOT_TO_SAY',
+  dateOfBirth?: Date,
+  address?: { street?: string, city?: string, state?: string, postalCode?: string, country?: string },
+  emergencyContact?: { name?: string, phone?: string, relation?: string },
+  customFields: Record<string, unknown>, // Dynamic industry attributes
+  status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED',
+  registrationSource: 'MANUAL' | 'PUBLIC_QR' | 'API',
+  registrationFormId?: ObjectId,
+  registrationFormVersion?: number,
+  registeredAt: Date,
+  createdBy?: ObjectId,
+  updatedBy?: ObjectId,
+  archivedAt?: Date,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `registrationforms`
+Configured registration forms for walk-in and online customer onboarding.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,
+  name: string,
+  templateType: 'GYM' | 'PG_HOSTEL' | 'LIBRARY' | 'YOGA' | 'GENERAL' | 'CUSTOM',
+  description?: string,
+  status: 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'ARCHIVED',
+  currentPublishedVersion: number,
+  publicToken?: string,     // 64-character unpredictable hex token
+  fields: Array<IFormFieldDefinition>,
+  submitMessage: string,
+  createdBy: ObjectId,
+  updatedBy: ObjectId,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `registrationformversions`
+Immutable version snapshots of published forms.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,
+  formId: ObjectId,         // ref: 'RegistrationForm'
+  version: number,
+  title: string,
+  description?: string,
+  fields: Array<IFormFieldDefinition>,
+  submitMessage: string,
+  publishedAt: Date,
+  publishedBy: ObjectId,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `registrationsubmissions`
+Audit trail and idempotency ledger for customer submissions.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,
+  formId: ObjectId,
+  formVersion: number,
+  customerId: ObjectId,     // ref: 'Customer'
+  idempotencyKey?: string,  // Unique per tenant (sparse)
+  submissionSource: string, // 'PUBLIC_QR'
+  ipAddress?: string,
+  userAgent?: string,
+  submittedAt: Date,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
 ---
 
 ## 2. Database Indexes & Constraints
@@ -266,3 +359,13 @@ Transactional delivery tracking with a 90-day retention policy.
 | `reminder_claims` | `{ subscriptionId: 1, periodEnd: 1, milestone: 1 }` | **Compound Unique** | Zero duplicate reminder guarantee |
 | `audit_logs` | `{ createdAt: 1 }` | TTL (31536000s) | 365-day compliance retention policy |
 | `email_delivery_logs` | `{ createdAt: 1 }` | TTL (7776000s) | 90-day delivery log retention policy |
+| `customers` | `{ tenantId: 1, customerCode: 1 }` | **Compound Unique** | Unique customer identifier per business |
+| `customers` | `{ tenantId: 1, normalizedPhone: 1 }` | Compound | Fast lookup & duplicate phone prevention |
+| `customers` | `{ tenantId: 1, normalizedEmail: 1 }` | Compound (Sparse) | Fast lookup & duplicate email prevention |
+| `customers` | `{ tenantId: 1, status: 1, createdAt: -1 }` | Compound | Fast filtered paginated listings |
+| `customers` | `{ tenantId: 1, branchId: 1 }` | Compound | Branch-level customer queries |
+| `registrationforms` | `{ publicToken: 1 }` | **Unique (Sparse)** | Unpredictable public QR routing |
+| `registrationforms` | `{ tenantId: 1 }` | **Partial Unique** (`status: 'ACTIVE'`) | At most ONE active form per tenant constraint |
+| `registrationforms` | `{ tenantId: 1, status: 1 }` | Compound | Tenant form management |
+| `registrationformversions` | `{ tenantId: 1, formId: 1, version: 1 }` | **Compound Unique** | Immutable published version uniqueness |
+| `registrationsubmissions` | `{ tenantId: 1, idempotencyKey: 1 }` | **Compound Unique (Sparse)** | Safe idempotency deduplication |

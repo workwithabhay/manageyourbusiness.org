@@ -68,5 +68,30 @@ export class CryptoUtil {
   public static normalizeEmail(email: string): string {
     return email.toLowerCase().trim();
   }
+
+  /**
+   * Generates a cryptographically secure random public token (32 bytes hex).
+   */
+  public static generatePublicToken(): string {
+    return crypto.randomBytes(32).toString('hex');
+  }
+
+  /**
+   * Normalizes a phone number by stripping whitespace, symbols, and standard country prefixes.
+   */
+  public static normalizePhone(phone: string): string {
+    const cleaned = phone.replace(/[\s\-\(\)\.]/g, '').trim();
+    // If standard Indian +91 or 91 with 10 following digits
+    if (cleaned.startsWith('+91') && cleaned.length === 13) {
+      return cleaned.slice(3);
+    }
+    if (cleaned.startsWith('91') && cleaned.length === 12) {
+      return cleaned.slice(2);
+    }
+    if (cleaned.startsWith('0') && cleaned.length === 11) {
+      return cleaned.slice(1);
+    }
+    return cleaned;
+  }
 }
 

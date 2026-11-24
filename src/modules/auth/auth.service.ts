@@ -581,8 +581,14 @@ export class AuthService {
       );
     }
 
-    // Mark OTP used
-    await AuthRepository.markOtpUsed(activeOtp._id);
+    // Mark OTP used atomically
+    const consumedOtp = await AuthRepository.markOtpUsed(activeOtp._id);
+    if (!consumedOtp) {
+      throw new ValidationError(
+        'Verification code has already been verified or invalidated.',
+        { code: ErrorCodes.AUTH_OTP_INVALID }
+      );
+    }
 
     const user = await AuthRepository.findUserByEmail(normalizedEmail);
     if (!user || user.status !== 'ACTIVE') {

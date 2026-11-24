@@ -70,3 +70,20 @@ export const superAdminRateLimiter = rateLimit({
     );
   }
 });
+
+// Dedicated Public Registration submission rate limiter (e.g. 30 submissions per 15 mins)
+export const publicRegistrationRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.NODE_ENV === 'test' ? 10000 : 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  handler: (req, res) => {
+    ResponseUtil.error(
+      res,
+      'Too many registration attempts. Please try again after 15 minutes.',
+      429,
+      ErrorCodes.SUBMISSION_RATE_LIMITED
+    );
+  }
+});

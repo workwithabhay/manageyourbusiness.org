@@ -170,8 +170,210 @@ Reactivates a suspended business tenant. Enforces strict audit persistence.
 
 ---
 
-## 5. Health & Observability Endpoints (`/health` & `/api/v1/health`)
+---
 
-- `GET /health` (or `/api/v1/health`): Overall health status.
-- `GET /health/live`: Liveness probe (process responsiveness).
-- `GET /health/ready`: Readiness probe (checks MongoDB connection pool status).
+## 6. Customer Management Endpoints (`/api/v1/customers`)
+
+### `GET /api/v1/customers`
+List customers with server-side pagination, search, and filters.
+- **Middleware**: `authenticate`, `resolveTenant`, `requireMembership`, `tenantStatusGuard`, `subscriptionGuard`, `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`.
+- **Query Parameters**:
+  - `page`: number (default: 1)
+  - `limit`: number (default: 20, max: 100)
+  - `search`: string (matches fullName, customerCode, phone, normalizedPhone, normalizedEmail)
+  - `status`: string (`ACTIVE`, `INACTIVE`, `ARCHIVED`)
+  - `branchId`: string (branch ObjectId)
+  - `source`: string (`MANUAL`, `PUBLIC_QR`)
+  - `sortBy`: string (`createdAt`, `fullName`, `customerCode`, `status`)
+  - `sortOrder`: string (`asc`, `desc`)
+- **Response**: `200 OK`
+
+### `GET /api/v1/customers/:id`
+Retrieve detailed profile of a single customer.
+- **Response**: `200 OK`
+
+### `POST /api/v1/customers`
+Manually create a new customer record.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Request Body**:
+  ```json
+  {
+    "firstName": "Rohit",
+    "lastName": "Sharma",
+    "phone": "9876543210",
+    "email": "rohit@example.com",
+    "gender": "MALE",
+    "dateOfBirth": "1995-04-30",
+    "address": {
+      "street": "12 Marine Drive",
+      "city": "Mumbai",
+      "state": "Maharashtra",
+      "postalCode": "400020"
+    },
+    "emergencyContact": {
+      "name": "Anushka Sharma",
+      "phone": "9876500000",
+      "relation": "Spouse"
+    },
+    "customFields": {
+      "bloodGroup": "B+",
+      "fitnessGoal": "Endurance"
+    }
+  }
+  ```
+- **Response**: `201 Created`
+
+### `PUT /api/v1/customers/:id`
+Safe partial update of customer profile. Core protected fields (`tenantId`, `customerCode`, `registrationSource`) cannot be overwritten.
+- **Response**: `200 OK`
+
+### `PATCH /api/v1/customers/:id/status`
+Transition customer status (`ACTIVE` or `INACTIVE`).
+- **Request Body**: `{ "status": "INACTIVE" }`
+- **Response**: `200 OK`
+
+### `DELETE /api/v1/customers/:id`
+Soft-delete / archive customer.
+- **Response**: `200 OK`
+
+---
+
+## 7. Registration Form Builder Endpoints (`/api/v1/registration-forms`)
+
+### `GET /api/v1/registration-forms`
+List all registration forms for the authenticated tenant.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+
+### `GET /api/v1/registration-forms/active`
+Retrieve currently active form with its latest published version.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+
+### `GET /api/v1/registration-forms/:id`
+Retrieve specific form definition.
+
+### `POST /api/v1/registration-forms`
+Create a new registration form (from template `GYM`, `PG_HOSTEL`, `LIBRARY`, `YOGA`, `GENERAL` or `CUSTOM`).
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+- **Request Body**:
+  ```json
+  {
+    "name": "Main Gym Onboarding Form",
+    "templateType": "GYM",
+    "description": "Onboarding form for new gym members"
+  }
+  ```
+- **Response**: `201 Created`
+
+### `PUT /api/v1/registration-forms/:id`
+Update draft form fields, name, description, or submit message.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+
+### `POST /api/v1/registration-forms/:id/publish`
+Publish an immutable version snapshot of the form.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+- **Response**: `200 OK`
+
+### `POST /api/v1/registration-forms/:id/activate`
+Atomically activate form, automatically setting any other active form for this tenant to `INACTIVE`.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+
+### `POST /api/v1/registration-forms/:id/deactivate`
+Deactivate form.
+
+### `DELETE /api/v1/registration-forms/:id`
+Archive form.
+
+### `GET /api/v1/registration-forms/:id/versions`
+Get version history snapshots for the form.
+
+---
+
+## 8. Registration QR Endpoints (`/api/v1/registration-qr`)
+
+### `GET /api/v1/registration-qr`
+Retrieve registration URL and public token for the tenant's active form.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Response**:
+  ```json
+  {
+    "registrationUrl": "http://localhost:3000/register/9a8f...",
+    "publicToken": "9a8f...",
+    "formId": "...",
+    "formName": "Main Gym Onboarding Form",
+    "currentPublishedVersion": 1,
+    "businessName": "Power Gym",
+    "category": "Gym & Fitness"
+  }
+  ```
+
+### `POST /api/v1/registration-qr/rotate`
+Invalidates the existing public token and generates a new secure 64-character token.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+- **Response**: `200 OK`
+
+---
+
+## 9. Public Customer Registration Endpoints (`/api/v1/public/registration`)
+
+*No authentication headers required. Tenant and form resolved via publicToken.*
+
+### `GET /api/v1/public/registration/:token`
+Retrieve public-safe schema of the active published registration form.
+- **Rate Limit**: Dedicated public registration rate limiter.
+- **Response**:
+  ```json
+  {
+    "title": "Main Gym Form v1.0",
+    "description": "Please fill out your details",
+    "businessName": "Power Gym",
+    "category": "Gym & Fitness",
+    "version": 1,
+    "fields": [
+      {
+        "key": "firstName",
+        "label": "First Name",
+        "type": "TEXT",
+        "required": true
+      }
+    ],
+    "submitMessage": "Welcome to Power Gym!"
+  }
+  ```
+
+### `POST /api/v1/public/registration/:token/submit`
+Public customer registration submission with dynamic data.
+- **Rate Limit**: Dedicated public registration rate limiter.
+- **Request Body**:
+  ```json
+  {
+    "idempotencyKey": "client-uuid-optional",
+    "data": {
+      "firstName": "Ananya",
+      "lastName": "Sen",
+      "phone": "9988776655",
+      "email": "ananya@example.com",
+      "fitnessGoal": "Weight Loss"
+    }
+  }
+  ```
+- **Response**: `201 Created` (or `200 OK` if idempotent replay)
+  ```json
+  {
+    "success": true,
+    "message": "Welcome to Power Gym!",
+    "data": {
+      "customer": {
+        "id": "...",
+        "customerCode": "CUST-00001",
+        "firstName": "Ananya",
+        "lastName": "Sen",
+        "fullName": "Ananya Sen",
+        "phone": "9988776655",
+        "email": "ananya@example.com"
+      },
+      "whatsappUrl": "https://wa.me/919988776655?text=Hi%20Ananya...",
+      "submissionId": "...",
+      "isIdempotentReplay": false
+    }
+  }
+  ```

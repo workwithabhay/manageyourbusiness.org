@@ -92,8 +92,8 @@ export class AuthRepository {
   }
 
   public static async markOtpUsed(otpId: Types.ObjectId): Promise<IOtpVerification | null> {
-    return OtpVerificationModel.findByIdAndUpdate(
-      otpId,
+    return OtpVerificationModel.findOneAndUpdate(
+      { _id: otpId, isUsed: false },
       { $set: { isUsed: true, usedAt: new Date() } },
       { returnDocument: 'after' }
     );

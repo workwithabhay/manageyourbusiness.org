@@ -29,6 +29,7 @@ export interface ITenant extends Document {
   address: ITenantAddress;
   logoUrl?: string;
   description?: string;
+  activeFormId?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -100,7 +101,8 @@ const tenantSchema = new Schema<ITenant>(
       required: true
     },
     logoUrl: { type: String, trim: true },
-    description: { type: String, trim: true, maxlength: 1000 }
+    description: { type: String, trim: true, maxlength: 1000 },
+    activeFormId: { type: Schema.Types.ObjectId, ref: 'RegistrationForm' }
   },
   {
     timestamps: true,

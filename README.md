@@ -1,6 +1,20 @@
-# MBackend — Multi-Tenant SaaS Platform (Phase 1 Foundation)
+# MBackend — Multi-Tenant SaaS Platform
 
 Production-grade, secure, multi-tenant backend foundation for membership and business operations facilities (Gyms, Fitness Centres, Hostels, PGs, Libraries, Study Halls, and Yoga Studios).
+
+## PROJECT PHASE TRACKER
+
+| Phase | Name | Status | Implementation | Tests | Last Updated |
+|---|---|---|---|---|---|
+| 1 | Foundation, Authentication, Authorization, Business Onboarding and SaaS Subscription Foundation | COMPLETED — VERIFIED | Recoverable onboarding, RBAC, multi-tenant session management, SaaS plans, distributed reminders | 38/38 tests passing (100%) | 2026-11-24 |
+| 2 | Customer Management, Custom Registration Forms and Registration QR | COMPLETED — VERIFIED | Full customer profiles, dynamic form builder, versioned snapshots, QR tokens, public submission engine | 36/36 tests passing (100%) | 2026-11-24 |
+| 3 | Memberships, Plans, Custom Charges, Billing Cycles and Invoice Engine | NOT STARTED | Not started | Not started | — |
+| 4 | QR Attendance, Location Verification, Check-in/Check-out and Attendance Logs | NOT STARTED | Not started | Not started | — |
+| 5 | Reviews, Feedback Collection, Review QR and Google Business Integration | NOT STARTED | Not started | Not started | — |
+| 6 | Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation | NOT STARTED | Not started | Not started | — |
+| 7 | Super Admin, Analytics, Reporting, Security Hardening and Production Readiness | NOT STARTED | Not started | Not started | — |
+
+---
 
 ## Core Architecture Highlights
 
@@ -44,10 +58,23 @@ npm run dev
 
 ---
 
+## Phase 2 Highlights: Customer Management & Dynamic Registration System
+
+- **Customer Directory**: Full profile modeling with auto-generated unique codes (`CUST-00001`), canonical phone/email deduplication per tenant, branch assignment, structured address & emergency contacts, and extensible `customFields`.
+- **Predefined Industry Form Templates**: Turnkey templates for Gyms, PG/Hostels, Study Libraries, Yoga Studios, and General Facilities with dynamic field configurations.
+- **Immutable Version Snapshots**: Form publishing generates immutable version snapshots (`RegistrationFormVersionModel`), ensuring ongoing registrations are never broken by draft updates.
+- **Atomic Single-Active Form Constraint**: Guaranteed at database index level (partial unique index on `{ tenantId: 1 }` where `{ status: 'ACTIVE' }`) and transaction level with tenant serialization lock.
+- **Registration QR & Rotation**: Cryptographically secure 64-character public tokens with zero internal database ID leakage and instant QR token rotation.
+- **Public Registration Gateway**: Unauthenticated public submission portal with dynamic schema validation, tenant suspension / subscription expiry protection, idempotency key replay, email confirmations, and WhatsApp Click-to-Chat handoff URLs.
+
+---
+
 ## Documentation
 
 Comprehensive architectural and implementation guides are available in the [`docs/`](file:///Users/abhhiolics/Desktop/mbackend/docs) directory:
 
+- [Phase 2 Completion Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_2_COMPLETION_REPORT.md)
+- [Project Phase History](file:///Users/abhhiolics/Desktop/mbackend/docs/PROJECT_PHASE_HISTORY.md)
 - [System Architecture](file:///Users/abhhiolics/Desktop/mbackend/docs/architecture.md)
 - [API Reference & Endpoints](file:///Users/abhhiolics/Desktop/mbackend/docs/api-reference.md)
 - [Database Schema & Indexes](file:///Users/abhhiolics/Desktop/mbackend/docs/database-design.md)

@@ -14,6 +14,10 @@ import { tenantRoutes } from './modules/tenants/tenant.routes';
 import { subscriptionRoutes } from './modules/subscriptions/subscription.routes';
 import { superAdminRoutes } from './modules/super-admin/superAdmin.routes';
 import { healthRoutes } from './modules/health/health.routes';
+import { customerRoutes } from './modules/customers/customer.routes';
+import { formRoutes } from './modules/forms/form.routes';
+import { qrRoutes } from './modules/forms/qr.routes';
+import { publicRegistrationRoutes } from './modules/public/publicRegistration.routes';
 
 export const createApp = (): Application => {
   const app = express();
@@ -51,6 +55,10 @@ export const createApp = (): Application => {
   app.use('/api/v1/subscriptions', subscriptionRoutes);
   app.use('/api/v1/super-admin', superAdminRoutes);
   app.use('/api/v1/health', healthRoutes);
+  app.use('/api/v1/customers', customerRoutes);
+  app.use('/api/v1/registration-forms', formRoutes);
+  app.use('/api/v1/registration-qr', qrRoutes);
+  app.use('/api/v1/public/registration', publicRegistrationRoutes);
 
   // 404 Handler
   app.use(notFoundHandler);

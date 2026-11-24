@@ -1,0 +1,29 @@
+export enum FormStatus {
+  DRAFT = 'DRAFT',
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  ARCHIVED = 'ARCHIVED'
+}
+
+export enum FormTemplateType {
+  GYM = 'GYM',
+  PG_HOSTEL = 'PG_HOSTEL',
+  LIBRARY = 'LIBRARY',
+  YOGA = 'YOGA',
+  GENERAL = 'GENERAL',
+  CUSTOM = 'CUSTOM'
+}
+
+export enum FormFieldType {
+  TEXT = 'TEXT',
+  TEXTAREA = 'TEXTAREA',
+  NUMBER = 'NUMBER',
+  EMAIL = 'EMAIL',
+  PHONE = 'PHONE',
+  DATE = 'DATE',
+  SELECT = 'SELECT',
+  MULTI_SELECT = 'MULTI_SELECT',
+  CHECKBOX = 'CHECKBOX',
+  RADIO = 'RADIO',
+  FILE_PLACEHOLDER = 'FILE_PLACEHOLDER'
+}

@@ -80,3 +80,4 @@ export const PendingRegistrationModel = model<IPendingRegistration>(
   'PendingRegistration',
   pendingRegistrationSchema
 );
+
