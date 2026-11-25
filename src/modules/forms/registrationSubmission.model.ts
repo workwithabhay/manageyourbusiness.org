@@ -76,3 +76,4 @@ export const RegistrationSubmissionModel = model<IRegistrationSubmission>(
   'RegistrationSubmission',
   registrationSubmissionSchema
 );
+

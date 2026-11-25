@@ -340,6 +340,179 @@ Audit trail and idempotency ledger for customer submissions.
 }
 ```
 
+### `membershipplans`
+Business-configurable membership plans with duration units and minor-unit pricing.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,       // ref: 'Tenant'
+  name: string,
+  code?: string,
+  description?: string,
+  category?: string,
+  duration: number,         // integer >= 1
+  durationUnit: 'DAYS' | 'MONTHS' | 'YEARS',
+  price: number,            // Integer minor units (e.g. paise)
+  currency: string,         // default: 'INR'
+  billingInterval: 'ONCE' | 'RECURRING',
+  includedBenefits: string[],
+  applicableBranchIds: ObjectId[], // Empty = all branches
+  status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED',
+  createdBy: ObjectId,
+  updatedBy: ObjectId,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `customcharges`
+Auxiliary fees, kit charges, and locker rentals.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,
+  name: string,
+  description?: string,
+  amount: number,           // Integer minor units
+  currency: string,
+  type: 'ONE_TIME' | 'RECURRING' | 'PER_MEMBERSHIP_PERIOD',
+  isTaxable: boolean,
+  applicableBranchIds: ObjectId[],
+  status: 'ACTIVE' | 'INACTIVE',
+  createdBy: ObjectId,
+  updatedBy: ObjectId,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `customermemberships`
+Customer membership contracts, snapshots, and lifecycle tracking.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,
+  customerId: ObjectId,     // ref: 'Customer'
+  branchId: ObjectId,       // ref: 'Branch'
+  planId?: ObjectId,        // ref: 'MembershipPlan'
+  planSnapshot: {
+    name: string,
+    duration: number,
+    durationUnit: string,
+    price: number,
+    currency: string,
+    category?: string,
+    includedBenefits?: string[]
+  },
+  membershipNumber: string, // Unique per tenant
+  category: string,
+  startDate: Date,
+  endDate: Date,
+  basePrice: number,
+  currency: string,
+  discount?: {
+    type: 'FIXED' | 'PERCENTAGE',
+    value: number,
+    amount: number,
+    reason?: string
+  },
+  customCharges: Array<{
+    chargeId?: ObjectId,
+    name: string,
+    type: string,
+    amount: number,
+    currency: string
+  }>,
+  totalAmount: number,
+  status: 'SCHEDULED' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'ON_HOLD',
+  holdHistory: Array<{
+    holdStartDate: Date,
+    holdEndDate?: Date,
+    reason?: string,
+    daysOnHold?: number,
+    heldBy: ObjectId
+  }>,
+  cancellation?: {
+    cancelledAt?: Date,
+    reason?: string,
+    cancelledBy?: ObjectId
+  },
+  previousMembershipId?: ObjectId,
+  renewedToMembershipId?: ObjectId,
+  idempotencyKey?: string,
+  createdBy: ObjectId,
+  updatedBy: ObjectId,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `invoicecounters`
+Tenant-scoped sequential invoice numbering counters.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,
+  period: string,           // '2026' (UTC Year)
+  seq: number,              // Incrementing sequence counter
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `invoices`
+Immutable customer invoice documents and line items.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,
+  invoiceNumber: string,    // 'INV-YYYY-XXXXXX' (Unique per tenant)
+  customerId: ObjectId,
+  membershipId?: ObjectId,
+  issueDate: Date,
+  dueDate: Date,
+  businessSnapshot: {
+    name: string,
+    category: string,
+    address?: any,
+    logoUrl?: string,
+    contactEmail?: string,
+    contactPhone?: string
+  },
+  customerSnapshot: {
+    customerCode: string,
+    fullName: string,
+    email?: string,
+    phone: string,
+    address?: any
+  },
+  lineItems: Array<{
+    description: string,
+    type: 'PLAN' | 'CHARGE' | 'CUSTOM_CHARGE' | 'DISCOUNT' | 'TAX' | 'CUSTOM',
+    quantity: number,
+    unitPrice: number,
+    totalPrice: number,
+    currency: string
+  }>,
+  subtotal: number,
+  discountTotal: number,
+  taxTotal: number,
+  totalAmount: number,
+  currency: string,
+  status: 'ISSUED' | 'VOID' | 'OVERDUE',
+  voidDetails?: {
+    voidedAt: Date,
+    reason: string,
+    voidedBy: ObjectId
+  },
+  idempotencyKey?: string,
+  createdBy: ObjectId,
+  updatedBy: ObjectId,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
 ---
 
 ## 2. Database Indexes & Constraints
@@ -369,3 +542,18 @@ Audit trail and idempotency ledger for customer submissions.
 | `registrationforms` | `{ tenantId: 1, status: 1 }` | Compound | Tenant form management |
 | `registrationformversions` | `{ tenantId: 1, formId: 1, version: 1 }` | **Compound Unique** | Immutable published version uniqueness |
 | `registrationsubmissions` | `{ tenantId: 1, idempotencyKey: 1 }` | **Compound Unique (Sparse)** | Safe idempotency deduplication |
+| `membershipplans` | `{ tenantId: 1, status: 1 }` | Compound | Fast status-based plan lookups |
+| `membershipplans` | `{ tenantId: 1, createdAt: -1 }` | Compound | Reverse-chronological listings |
+| `membershipplans` | `{ tenantId: 1, name: 1 }` | Compound | Name-based uniqueness and search |
+| `customcharges` | `{ tenantId: 1, status: 1 }` | Compound | Active charges listing |
+| `customcharges` | `{ tenantId: 1, createdAt: -1 }` | Compound | Reverse-chronological listings |
+| `customermemberships` | `{ tenantId: 1, membershipNumber: 1 }` | **Compound Unique** | Unique membership identifier per tenant |
+| `customermemberships` | `{ tenantId: 1, customerId: 1, createdAt: -1 }` | Compound | Customer membership history |
+| `customermemberships` | `{ tenantId: 1, status: 1, endDate: 1 }` | Compound | Overlap checking & expiry queries |
+| `customermemberships` | `{ tenantId: 1, branchId: 1, status: 1 }` | Compound | Branch-level membership queries |
+| `customermemberships` | `{ tenantId: 1, idempotencyKey: 1 }` | **Compound Unique (Sparse)** | Deduplication of concurrent creations |
+| `invoicecounters` | `{ tenantId: 1, period: 1 }` | **Compound Unique** | Tenant sequential numbering lock |
+| `invoices` | `{ tenantId: 1, invoiceNumber: 1 }` | **Compound Unique** | Tenant-scoped sequential invoice numbering |
+| `invoices` | `{ tenantId: 1, customerId: 1, issueDate: -1 }` | Compound | Customer invoice history |
+| `invoices` | `{ tenantId: 1, status: 1, dueDate: 1 }` | Compound | Due date and status queries |
+| `invoices` | `{ tenantId: 1, idempotencyKey: 1 }` | **Compound Unique (Sparse)** | Safe invoice deduplication |

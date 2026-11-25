@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import { CustomerService } from './customer.service';
 import { ResponseUtil } from '../../shared/utils/response';
+import { CustomerMembershipModel } from '../customer-memberships/customerMembership.model';
+import { InvoiceModel } from '../invoices/invoice.model';
 import {
   createCustomerSchema,
   updateCustomerSchema,
@@ -29,7 +31,25 @@ export class CustomerController {
   public static async getCustomerById(req: Request, res: Response, next: NextFunction) {
     try {
       const customer = await CustomerService.getCustomerById(req.tenantId!, req.params.id as string);
-      return ResponseUtil.success(res, customer, 'Customer details retrieved successfully');
+      
+      const [memberships, invoices] = await Promise.all([
+        CustomerMembershipModel.find({
+          tenantId: req.tenantId!,
+          customerId: customer._id
+        }).sort({ createdAt: -1 }),
+        InvoiceModel.find({
+          tenantId: req.tenantId!,
+          customerId: customer._id
+        }).sort({ issueDate: -1 })
+      ]);
+
+      const data = {
+        ...customer.toObject(),
+        memberships,
+        invoices
+      };
+
+      return ResponseUtil.success(res, data, 'Customer details retrieved successfully');
     } catch (err) {
       return next(err);
     }

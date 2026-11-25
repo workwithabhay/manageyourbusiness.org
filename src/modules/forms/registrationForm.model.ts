@@ -111,3 +111,4 @@ export const RegistrationFormModel = model<IRegistrationForm>(
   'RegistrationForm',
   registrationFormSchema
 );
+

@@ -17,3 +17,4 @@ publicRegistrationRoutes.post(
   publicRegistrationRateLimiter,
   PublicRegistrationController.submitRegistration
 );
+

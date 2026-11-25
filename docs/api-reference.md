@@ -377,3 +377,150 @@ Public customer registration submission with dynamic data.
     }
   }
   ```
+
+---
+
+## 10. Membership Plans Endpoints (`/api/v1/membership-plans`)
+
+### `GET /api/v1/membership-plans`
+List membership plans with pagination, search, status, and branch filters.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, TRAINER, ACCOUNTANT)`.
+
+### `GET /api/v1/membership-plans/:id`
+Get membership plan details by ID.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, TRAINER, ACCOUNTANT)`.
+
+### `POST /api/v1/membership-plans`
+Create a new membership plan.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+- **Request Body**:
+  ```json
+  {
+    "name": "Gold Annual Membership",
+    "code": "GOLD-ANNUAL",
+    "description": "Full access to facility and amenities",
+    "category": "FITNESS",
+    "duration": 1,
+    "durationUnit": "YEARS",
+    "price": 1800000,
+    "currency": "INR",
+    "includedBenefits": ["Gym Access", "Locker", "Spa"],
+    "applicableBranchIds": ["6b06..."]
+  }
+  ```
+- **Response**: `201 Created`
+
+### `PUT /api/v1/membership-plans/:id`
+Update existing membership plan (blocked if archived).
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+
+### `PATCH /api/v1/membership-plans/:id/status`
+Update plan status (`ACTIVE`, `INACTIVE`, `ARCHIVED`).
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+
+### `DELETE /api/v1/membership-plans/:id`
+Soft-archive a membership plan.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+
+---
+
+## 11. Custom Charges Endpoints (`/api/v1/custom-charges`)
+
+### `GET /api/v1/custom-charges`
+List custom charges with filtering and pagination.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`.
+
+### `GET /api/v1/custom-charges/:id`
+Get custom charge details by ID.
+
+### `POST /api/v1/custom-charges`
+Create a custom charge.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+- **Request Body**:
+  ```json
+  {
+    "name": "One-Time Admission Kit",
+    "description": "Welcome kit and access keycard",
+    "amount": 150000,
+    "type": "ONE_TIME",
+    "isTaxable": true,
+    "applicableBranchIds": []
+  }
+  ```
+
+### `PUT /api/v1/custom-charges/:id`
+Update custom charge.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+
+### `DELETE /api/v1/custom-charges/:id`
+Deactivate custom charge (`status: INACTIVE`).
+- **Middleware**: `requireRoles(OWNER, ADMIN)`.
+
+---
+
+## 12. Customer Memberships Endpoints (`/api/v1/memberships`)
+
+### `POST /api/v1/memberships`
+Create a customer membership with automatic atomic invoice generation.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Request Body**:
+  ```json
+  {
+    "customerId": "6b06...",
+    "planId": "6b06...",
+    "branchId": "6b06...",
+    "startDate": "2026-06-01T00:00:00.000Z",
+    "customChargeIds": ["6b06..."],
+    "discount": {
+      "type": "FIXED",
+      "value": 50000,
+      "reason": "Promotional launch offer"
+    },
+    "idempotencyKey": "unique-client-key"
+  }
+  ```
+- **Response**: `201 Created`
+
+### `GET /api/v1/memberships`
+List customer memberships with status, branch, customer, and date range filters.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, TRAINER, ACCOUNTANT)`.
+
+### `GET /api/v1/memberships/:id`
+Get single customer membership details.
+
+### `POST /api/v1/memberships/:id/renew`
+Idempotently renew membership (extends from current end date if active, or from today if expired).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+
+### `POST /api/v1/memberships/:id/hold`
+Pause active membership with reason (`status: ON_HOLD`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+
+### `POST /api/v1/memberships/:id/reactivate`
+Reactivate membership and automatically extend `endDate` by the exact number of days on hold.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+
+### `POST /api/v1/memberships/:id/cancel`
+Cancel membership with audit reason.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+
+---
+
+## 13. Invoice Engine Endpoints (`/api/v1/invoices`)
+
+### `GET /api/v1/invoices`
+List issued and void invoices with customer, date, status, and search filters.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`.
+
+### `GET /api/v1/invoices/:id`
+Get invoice details by ID with populated customer and membership references.
+
+### `GET /api/v1/invoices/:id/render`
+Render clean, print-ready, formatted HTML invoice for browser display or PDF export.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`.
+- **Response**: `200 OK` (Content-Type: `text/html`)
+
+### `POST /api/v1/invoices/:id/void`
+Void an invoice with mandatory audit reason.
+- **Middleware**: `requireRoles(OWNER, ADMIN, ACCOUNTANT)`.
+

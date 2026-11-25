@@ -44,3 +44,21 @@ The project is structured into 7 distinct commercial-grade phases:
   - Public registration portal with dynamic schema validation, tenant/subscription gating, tenant-scoped duplicate detection, idempotency key replay, email confirmations, and WhatsApp Click-to-Chat handoff URLs.
   - Full RBAC integration aligned with Phase 1 roles (`OWNER`, `ADMIN`, `MANAGER`, `RECEPTIONIST`, `ACCOUNTANT`).
   - Complete completion report documented in `docs/PHASE_2_COMPLETION_REPORT.md`.
+
+---
+
+## Phase 3: Memberships, Plans, Custom Charges, Billing Cycles and Invoice Engine
+- **Status**: `COMPLETED — VERIFIED`
+- **Completed On**: 2026-11-25
+- **Verification**: 52 automated tests passed across 6 test suites; 126/126 cumulative tests passing (100% across 22 test files).
+- **Key Modules Delivered**:
+  - Business-configurable Membership Plans with flexible durations (`DAYS`, `MONTHS`, `YEARS`), integer minor units (paise), currency support, branch restrictions, and immutable plan snapshotting.
+  - Custom Charges module supporting `ONE_TIME`, `RECURRING`, and `PER_MEMBERSHIP_PERIOD` charges with branch restrictions and charge snapshots.
+  - Centralized, UTC-accurate calendar arithmetic engine (`DateArithmetic`) handling leap years, variable month lengths, and month-end date clamping (e.g. Jan 31 + 1 month = Feb 28/29).
+  - Authoritative Pricing Calculation Engine (`PricingCalculationService`) with minor-unit arithmetic, fixed and percentage discounts, tax rate calculations, and deterministic rounding.
+  - Customer Membership Management (`CustomerMembershipModel`) with full lifecycle state machine (`SCHEDULED`, `ACTIVE`, `EXPIRED`, `CANCELLED`, `ON_HOLD`), overlap prevention policy, pause/resume with end-date extension, audit-tracked cancellations, and idempotent renewals.
+  - Atomic Invoice Engine (`InvoiceModel`, `InvoiceCounterModel`) with tenant-scoped sequential numbering (`INV-YYYY-XXXXXX`), immutable line-item snapshots, business/customer snapshots, safe audit-logged void workflows, and formatted HTML/print document rendering.
+  - Customer detail view enrichment (`GET /api/v1/customers/:id`) automatically returning membership and invoice history.
+  - Full RBAC integration aligned with Phase 1 roles (`OWNER`, `ADMIN`, `MANAGER`, `RECEPTIONIST`, `ACCOUNTANT`).
+  - Comprehensive documentation in `docs/PHASE_3_COMPLETION_REPORT.md`.
+  - Deliver automated unit, integration, security, concurrency, and regression test suites.

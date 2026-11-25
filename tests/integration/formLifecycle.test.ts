@@ -180,3 +180,4 @@ describe('Integration Tests: Custom Registration Form Lifecycle & Version Snapsh
     expect(archivedDoc!.status).toBe(FormStatus.ARCHIVED);
   });
 });
+

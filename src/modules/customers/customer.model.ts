@@ -173,3 +173,4 @@ customerSchema.index({ tenantId: 1, normalizedEmail: 1 }, { sparse: true });
 customerSchema.index({ tenantId: 1, branchId: 1 });
 
 export const CustomerModel = model<ICustomer>('Customer', customerSchema);
+

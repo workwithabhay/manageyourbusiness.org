@@ -50,3 +50,4 @@ export const renderCustomerRegistrationEmail = (
 
   return { html, text, subject };
 };
+

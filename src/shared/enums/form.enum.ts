@@ -27,3 +27,4 @@ export enum FormFieldType {
   RADIO = 'RADIO',
   FILE_PLACEHOLDER = 'FILE_PLACEHOLDER'
 }
+

@@ -18,6 +18,10 @@ import { customerRoutes } from './modules/customers/customer.routes';
 import { formRoutes } from './modules/forms/form.routes';
 import { qrRoutes } from './modules/forms/qr.routes';
 import { publicRegistrationRoutes } from './modules/public/publicRegistration.routes';
+import { membershipPlanRoutes } from './modules/membership-plans/membershipPlan.routes';
+import { customChargeRoutes } from './modules/custom-charges/customCharge.routes';
+import { customerMembershipRoutes } from './modules/customer-memberships/customerMembership.routes';
+import { invoiceRoutes } from './modules/invoices/invoice.routes';
 
 export const createApp = (): Application => {
   const app = express();
@@ -59,6 +63,10 @@ export const createApp = (): Application => {
   app.use('/api/v1/registration-forms', formRoutes);
   app.use('/api/v1/registration-qr', qrRoutes);
   app.use('/api/v1/public/registration', publicRegistrationRoutes);
+  app.use('/api/v1/membership-plans', membershipPlanRoutes);
+  app.use('/api/v1/custom-charges', customChargeRoutes);
+  app.use('/api/v1/memberships', customerMembershipRoutes);
+  app.use('/api/v1/invoices', invoiceRoutes);
 
   // 404 Handler
   app.use(notFoundHandler);
