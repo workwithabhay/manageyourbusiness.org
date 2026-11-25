@@ -3,7 +3,8 @@ import {
   CustomerMembershipModel,
   ICustomerMembership,
   IPlanSnapshot,
-  IMembershipCustomChargeItem
+  IMembershipCustomChargeItem,
+  IMembershipBillingPeriod
 } from './customerMembership.model';
 import { CustomerModel } from '../customers/customer.model';
 import { BranchModel } from '../branches/branch.model';
@@ -20,9 +21,10 @@ import {
   ListMembershipsQueryInput
 } from './customerMembership.validation';
 import { CustomerMembershipStatus } from '../../shared/enums/customerMembership.enum';
-import { PlanStatus, PlanDurationUnit } from '../../shared/enums/membershipPlan.enum';
-import { CustomChargeStatus } from '../../shared/enums/customCharge.enum';
+import { PlanStatus, PlanDurationUnit, BillingInterval } from '../../shared/enums/membershipPlan.enum';
+import { CustomChargeStatus, CustomChargeType } from '../../shared/enums/customCharge.enum';
 import { InvoiceLineItemType } from '../../shared/enums/invoice.enum';
+import { InvoiceModel } from '../invoices/invoice.model';
 import { CustomerStatus } from '../../shared/enums/customerStatus.enum';
 import { NotFoundError, ConflictError, ValidationError } from '../../shared/errors/appError';
 import { ErrorCodes } from '../../shared/errors/errorCodes';
@@ -156,6 +158,17 @@ export class CustomerMembershipService {
         const endDate = DateArithmetic.addDuration(startDate, plan.duration, plan.durationUnit);
         const planCategory = plan.category || 'GENERAL';
 
+        // 5b. Recurring Billing Periods Calculation
+        const billingInterval = plan.billingInterval || BillingInterval.ONCE;
+        const totalPeriods = DateArithmetic.calculateTotalPeriods(startDate, endDate, billingInterval);
+        const firstPeriodEnd = DateArithmetic.calculateBillingPeriodEnd(startDate, billingInterval, endDate);
+        const currentBillingPeriod: IMembershipBillingPeriod = {
+          periodIndex: 1,
+          totalPeriods,
+          startDate,
+          endDate: firstPeriodEnd
+        };
+
         // Check for overlapping active or scheduled memberships for same customer, branch, and category
         const overlappingMembership = await CustomerMembershipModel.findOne({
           tenantId: tId,
@@ -200,6 +213,7 @@ export class CustomerMembershipService {
           durationUnit: plan.durationUnit,
           price: plan.price,
           currency: plan.currency,
+          billingInterval,
           category: plan.category,
           includedBenefits: plan.includedBenefits
         };
@@ -221,6 +235,8 @@ export class CustomerMembershipService {
               endDate,
               basePrice: plan.price,
               currency: plan.currency,
+              billingInterval,
+              currentBillingPeriod,
               discount: input.discount
                 ? {
                     type: input.discount.type,
@@ -243,7 +259,9 @@ export class CustomerMembershipService {
         // 10. Generate Corresponding Invoice Line Items
         const lineItems = [
           {
-            description: `${plan.name} (${plan.duration} ${plan.durationUnit})`,
+            description: totalPeriods > 1
+              ? `${plan.name} (Period 1/${totalPeriods})`
+              : `${plan.name} (${plan.duration} ${plan.durationUnit})`,
             type: InvoiceLineItemType.PLAN,
             quantity: 1,
             unitPrice: plan.price,
@@ -267,6 +285,7 @@ export class CustomerMembershipService {
           {
             customerId: customer._id,
             membershipId: membership._id,
+            billingPeriod: currentBillingPeriod,
             issueDate: new Date(),
             dueDate: invoiceDueDate,
             lineItems,
@@ -418,14 +437,14 @@ export class CustomerMembershipService {
         }
 
         // Handle custom charges
-        const customChargeItems: IMembershipCustomChargeItem[] = [];
+        let customChargeItems: IMembershipCustomChargeItem[] = [];
         if (input.customChargeIds && input.customChargeIds.length > 0) {
           const chargeObjectIds = input.customChargeIds.map((id) => new Types.ObjectId(id));
           const charges = await CustomChargeModel.find({
             _id: { $in: chargeObjectIds },
             tenantId: tId,
             status: CustomChargeStatus.ACTIVE
-          }).session(session);
+          });
 
           for (const ch of charges) {
             customChargeItems.push({
@@ -436,7 +455,29 @@ export class CustomerMembershipService {
               currency: ch.currency
             });
           }
+        } else if (input.customChargeIds === undefined && currentMembership.customCharges) {
+          // Carry forward non-one-time custom charges from previous membership
+          customChargeItems = currentMembership.customCharges
+            .filter((ch) => ch.type !== CustomChargeType.ONE_TIME)
+            .map((ch) => ({
+              chargeId: ch.chargeId,
+              name: ch.name,
+              type: ch.type,
+              amount: ch.amount,
+              currency: ch.currency
+            }));
         }
+
+        // Recurring Billing Periods Calculation for Renewal
+        const billingInterval = plan.billingInterval || currentMembership.billingInterval || BillingInterval.ONCE;
+        const totalPeriods = DateArithmetic.calculateTotalPeriods(newStartDate, newEndDate, billingInterval);
+        const firstPeriodEnd = DateArithmetic.calculateBillingPeriodEnd(newStartDate, billingInterval, newEndDate);
+        const currentBillingPeriod: IMembershipBillingPeriod = {
+          periodIndex: 1,
+          totalPeriods,
+          startDate: newStartDate,
+          endDate: firstPeriodEnd
+        };
 
         // Pricing calculation
         const pricingResult = PricingCalculationService.calculate({
@@ -464,6 +505,7 @@ export class CustomerMembershipService {
           durationUnit: plan.durationUnit,
           price: plan.price,
           currency: plan.currency,
+          billingInterval,
           category: plan.category,
           includedBenefits: plan.includedBenefits
         };
@@ -482,6 +524,8 @@ export class CustomerMembershipService {
               endDate: newEndDate,
               basePrice: plan.price,
               currency: plan.currency,
+              billingInterval,
+              currentBillingPeriod,
               discount: input.discount
                 ? {
                     type: input.discount.type,
@@ -532,6 +576,7 @@ export class CustomerMembershipService {
           {
             customerId: currentMembership.customerId,
             membershipId: newMembership._id,
+            billingPeriod: currentBillingPeriod,
             issueDate: new Date(),
             dueDate: DateArithmetic.calculateDueDate(newStartDate, 7),
             lineItems,
@@ -752,5 +797,137 @@ export class CustomerMembershipService {
         totalPages: Math.ceil(total / query.limit) || 1
       }
     };
+  }
+
+  /**
+   * Generates an invoice for the next recurring billing period of an active membership.
+   * Concurrency-safe, idempotent, and applies only recurring custom charges.
+   */
+  public static async generateNextBillingPeriodInvoice(
+    tenantId: string | Types.ObjectId,
+    membershipId: string,
+    userId: Types.ObjectId,
+    targetPeriodIndex?: number,
+    idempotencyKey?: string
+  ): Promise<{ membership: ICustomerMembership; invoice: any }> {
+    const tId = new Types.ObjectId(tenantId.toString());
+
+    if (!Types.ObjectId.isValid(membershipId)) {
+      throw new ValidationError('Invalid membership ID format.');
+    }
+
+    const membership = await this.getMembershipById(tId, membershipId);
+
+    if (membership.status !== CustomerMembershipStatus.ACTIVE) {
+      throw new ValidationError(
+        `Cannot generate recurring invoice for membership with status '${membership.status}'. Membership must be ACTIVE.`
+      );
+    }
+
+    const currentPeriod = membership.currentBillingPeriod;
+    if (!currentPeriod) {
+      throw new ValidationError('Membership does not have billing period configuration.');
+    }
+
+    const nextPeriodIndex = targetPeriodIndex || currentPeriod.periodIndex + 1;
+
+    // Check if an invoice for this period already exists (idempotency check)
+    const existingPeriodInvoice = await InvoiceModel.findOne({
+      tenantId: tId,
+      membershipId: membership._id,
+      'billingPeriod.periodIndex': nextPeriodIndex
+    });
+
+    if (existingPeriodInvoice) {
+      return { membership, invoice: existingPeriodInvoice };
+    }
+
+    if (idempotencyKey) {
+      const existingKeyInvoice = await InvoiceModel.findOne({
+        tenantId: tId,
+        idempotencyKey
+      });
+      if (existingKeyInvoice) {
+        return { membership, invoice: existingKeyInvoice };
+      }
+    }
+
+    if (nextPeriodIndex > currentPeriod.totalPeriods) {
+      throw new ValidationError(
+        'All billing periods for this membership have already been invoiced.'
+      );
+    }
+
+    const periodDates = DateArithmetic.calculatePeriodDates(
+      membership.startDate,
+      nextPeriodIndex,
+      membership.billingInterval,
+      membership.endDate
+    );
+
+    const nextBillingPeriod: IMembershipBillingPeriod = {
+      periodIndex: nextPeriodIndex,
+      totalPeriods: currentPeriod.totalPeriods,
+      startDate: periodDates.startDate,
+      endDate: periodDates.endDate
+    };
+
+    // Subsequent recurring invoices only include RECURRING custom charges (e.g. monthly locker)
+    const recurringCharges = (membership.customCharges || []).filter(
+      (ch) => ch.type === CustomChargeType.RECURRING
+    );
+
+    const pricingResult = PricingCalculationService.calculate({
+      basePrice: membership.basePrice,
+      customCharges: recurringCharges,
+      currency: membership.currency
+    });
+
+    const lineItems = [
+      {
+        description: `${membership.planSnapshot.name} (Period ${nextPeriodIndex}/${currentPeriod.totalPeriods})`,
+        type: InvoiceLineItemType.PLAN,
+        quantity: 1,
+        unitPrice: membership.basePrice,
+        totalPrice: membership.basePrice,
+        currency: membership.currency
+      },
+      ...recurringCharges.map((ch) => ({
+        description: ch.name,
+        type: InvoiceLineItemType.CUSTOM_CHARGE,
+        quantity: 1,
+        unitPrice: ch.amount,
+        totalPrice: ch.amount,
+        currency: ch.currency
+      }))
+    ];
+
+    const invoiceDueDate = DateArithmetic.calculateDueDate(periodDates.startDate, 7);
+    const periodIdempotencyKey = idempotencyKey || `INV-${membership._id}-P${nextPeriodIndex}`;
+
+    const invoice = await InvoiceService.createInvoice(tId, {
+      customerId: (membership.customerId as any)._id || membership.customerId,
+      membershipId: membership._id,
+      billingPeriod: nextBillingPeriod,
+      issueDate: new Date(),
+      dueDate: invoiceDueDate,
+      lineItems,
+      subtotal: pricingResult.subtotal,
+      discountTotal: 0,
+      taxTotal: pricingResult.taxAmount,
+      totalAmount: pricingResult.totalAmount,
+      currency: membership.currency,
+      idempotencyKey: periodIdempotencyKey,
+      createdBy: userId
+    });
+
+    // Update current billing period on membership if advancing
+    if (nextPeriodIndex > currentPeriod.periodIndex) {
+      membership.currentBillingPeriod = nextBillingPeriod;
+      membership.updatedBy = userId;
+      await membership.save();
+    }
+
+    return { membership, invoice };
   }
 }

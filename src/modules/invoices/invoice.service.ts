@@ -1,5 +1,5 @@
 import { Types, ClientSession } from 'mongoose';
-import { InvoiceModel, IInvoice, IInvoiceLineItem, IInvoiceBusinessSnapshot, IInvoiceCustomerSnapshot } from './invoice.model';
+import { InvoiceModel, IInvoice, IInvoiceLineItem, IInvoiceBusinessSnapshot, IInvoiceCustomerSnapshot, IInvoiceBillingPeriod } from './invoice.model';
 import { InvoiceCounterModel } from './invoiceCounter.model';
 import { TenantModel } from '../tenants/tenant.model';
 import { CustomerModel } from '../customers/customer.model';
@@ -23,6 +23,7 @@ export interface ICreateInvoiceInput {
   createdBy: Types.ObjectId;
   businessSnapshot?: IInvoiceBusinessSnapshot;
   customerSnapshot?: IInvoiceCustomerSnapshot;
+  billingPeriod?: IInvoiceBillingPeriod;
 }
 
 export class InvoiceService {
@@ -133,6 +134,7 @@ export class InvoiceService {
           invoiceNumber,
           customerId: input.customerId,
           membershipId: input.membershipId,
+          billingPeriod: input.billingPeriod,
           issueDate,
           dueDate: input.dueDate,
           businessSnapshot,

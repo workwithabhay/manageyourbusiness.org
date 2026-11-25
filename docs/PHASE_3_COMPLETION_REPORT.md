@@ -233,3 +233,4 @@ Strict adherence to Phase 3 boundaries:
 The next phase can seamlessly rely on Phase 3:
 - Check-in/check-out services can query `CustomerMembershipModel` for `{ tenantId, customerId, branchId, status: CustomerMembershipStatus.ACTIVE, startDate: { $lte: now }, endDate: { $gte: now } }`.
 - Customers with expired or cancelled memberships can be gracefully flagged during attendance verification.
+

@@ -33,12 +33,20 @@ export interface IInvoiceVoidDetails {
   voidedBy: Types.ObjectId;
 }
 
+export interface IInvoiceBillingPeriod {
+  periodIndex: number;
+  totalPeriods: number;
+  startDate: Date;
+  endDate: Date;
+}
+
 export interface IInvoice extends Document {
   _id: Types.ObjectId;
   tenantId: Types.ObjectId;
   invoiceNumber: string;
   customerId: Types.ObjectId;
   membershipId?: Types.ObjectId;
+  billingPeriod?: IInvoiceBillingPeriod;
   issueDate: Date;
   dueDate: Date;
   businessSnapshot: IInvoiceBusinessSnapshot;
@@ -81,6 +89,12 @@ const invoiceSchema = new Schema<IInvoice>(
     membershipId: {
       type: Schema.Types.ObjectId,
       ref: 'CustomerMembership'
+    },
+    billingPeriod: {
+      periodIndex: { type: Number },
+      totalPeriods: { type: Number },
+      startDate: { type: Date },
+      endDate: { type: Date }
     },
     issueDate: {
       type: Date,
@@ -175,7 +189,20 @@ const invoiceSchema = new Schema<IInvoice>(
 invoiceSchema.index({ tenantId: 1, invoiceNumber: 1 }, { unique: true });
 invoiceSchema.index({ tenantId: 1, customerId: 1, issueDate: -1 });
 invoiceSchema.index({ tenantId: 1, status: 1, dueDate: 1 });
-invoiceSchema.index({ tenantId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+invoiceSchema.index(
+  { tenantId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
+invoiceSchema.index(
+  { tenantId: 1, membershipId: 1, 'billingPeriod.periodIndex': 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      membershipId: { $exists: true },
+      'billingPeriod.periodIndex': { $type: 'number' }
+    }
+  }
+);
 
 export const InvoiceModel = model<IInvoice>('Invoice', invoiceSchema);
 

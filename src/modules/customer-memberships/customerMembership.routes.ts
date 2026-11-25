@@ -103,3 +103,16 @@ customerMembershipRoutes.post(
   CustomerMembershipController.cancelMembership
 );
 
+// Generate next recurring billing period invoice
+customerMembershipRoutes.post(
+  '/:id/billing-periods/next-invoice',
+  requireRoles(
+    TenantRole.OWNER,
+    TenantRole.ADMIN,
+    TenantRole.MANAGER,
+    TenantRole.ACCOUNTANT,
+    TenantRole.RECEPTIONIST
+  ),
+  CustomerMembershipController.generateNextBillingInvoice
+);
+

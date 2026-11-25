@@ -115,4 +115,25 @@ export class CustomerMembershipController {
       return next(err);
     }
   }
+
+  public static async generateNextBillingInvoice(req: Request, res: Response, next: NextFunction) {
+    try {
+      const targetPeriodIndex = req.body?.periodIndex ? Number(req.body.periodIndex) : undefined;
+      const result = await CustomerMembershipService.generateNextBillingPeriodInvoice(
+        req.tenantId!,
+        req.params.id as string,
+        req.user!._id,
+        targetPeriodIndex,
+        req.body?.idempotencyKey
+      );
+      return ResponseUtil.success(
+        res,
+        result,
+        `Invoice for billing period ${result.invoice?.billingPeriod?.periodIndex || result.membership.currentBillingPeriod.periodIndex} generated successfully`,
+        201
+      );
+    } catch (err) {
+      return next(err);
+    }
+  }
 }

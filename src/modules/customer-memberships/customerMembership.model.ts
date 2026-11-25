@@ -1,7 +1,14 @@
 import { Schema, model, Document, Types } from 'mongoose';
 import { CustomerMembershipStatus, DiscountType } from '../../shared/enums/customerMembership.enum';
-import { PlanDurationUnit } from '../../shared/enums/membershipPlan.enum';
+import { PlanDurationUnit, BillingInterval } from '../../shared/enums/membershipPlan.enum';
 import { CustomChargeType } from '../../shared/enums/customCharge.enum';
+
+export interface IMembershipBillingPeriod {
+  periodIndex: number;
+  totalPeriods: number;
+  startDate: Date;
+  endDate: Date;
+}
 
 export interface IPlanSnapshot {
   name: string;
@@ -9,6 +16,7 @@ export interface IPlanSnapshot {
   durationUnit: PlanDurationUnit;
   price: number;
   currency: string;
+  billingInterval?: BillingInterval;
   category?: string;
   includedBenefits?: string[];
 }
@@ -59,6 +67,8 @@ export interface ICustomerMembership extends Document {
   customCharges: IMembershipCustomChargeItem[];
   totalAmount: number;
   status: CustomerMembershipStatus;
+  billingInterval: BillingInterval;
+  currentBillingPeriod: IMembershipBillingPeriod;
   holdHistory: IMembershipHoldRecord[];
   cancellation?: IMembershipCancellation;
   previousMembershipId?: Types.ObjectId;
@@ -153,6 +163,17 @@ const customerMembershipSchema = new Schema<ICustomerMembership>(
       required: true,
       min: 0
     },
+    billingInterval: {
+      type: String,
+      enum: Object.values(BillingInterval),
+      default: BillingInterval.ONCE
+    },
+    currentBillingPeriod: {
+      periodIndex: { type: Number, default: 1 },
+      totalPeriods: { type: Number, default: 1 },
+      startDate: { type: Date },
+      endDate: { type: Date }
+    },
     status: {
       type: String,
       enum: Object.values(CustomerMembershipStatus),
@@ -206,7 +227,10 @@ customerMembershipSchema.index({ tenantId: 1, membershipNumber: 1 }, { unique: t
 customerMembershipSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });
 customerMembershipSchema.index({ tenantId: 1, status: 1, endDate: 1 });
 customerMembershipSchema.index({ tenantId: 1, branchId: 1, status: 1 });
-customerMembershipSchema.index({ tenantId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+customerMembershipSchema.index(
+  { tenantId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
 
 export const CustomerMembershipModel = model<ICustomerMembership>(
   'CustomerMembership',

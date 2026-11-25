@@ -15,6 +15,7 @@ export enum BillingInterval {
   MONTHLY = 'MONTHLY',
   QUARTERLY = 'QUARTERLY',
   YEARLY = 'YEARLY',
+  EVERY_30_DAYS = 'EVERY_30_DAYS',
   CUSTOM = 'CUSTOM'
 }
 

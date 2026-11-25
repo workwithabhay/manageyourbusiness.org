@@ -1,4 +1,4 @@
-import { PlanDurationUnit } from '../enums/membershipPlan.enum';
+import { PlanDurationUnit, BillingInterval } from '../enums/membershipPlan.enum';
 
 export class DateArithmetic {
   /**
@@ -70,6 +70,101 @@ export class DateArithmetic {
     const due = new Date(issueDate.getTime());
     due.setUTCDate(due.getUTCDate() + paymentTermsDays);
     return due;
+  }
+
+  /**
+   * Calculates the end date for period k (1-indexed) anchored to the original membership startDate.
+   * Eliminates calendar drift when month ends are clamped (e.g. Jan 31 -> Feb 28 -> Mar 31).
+   */
+  public static calculateAnchoredPeriodEnd(
+    startDate: Date,
+    periodIndex: number,
+    interval: BillingInterval,
+    maxEndDate: Date
+  ): Date {
+    let periodEnd: Date;
+    switch (interval) {
+      case BillingInterval.MONTHLY:
+        periodEnd = this.addDuration(startDate, periodIndex, PlanDurationUnit.MONTHS);
+        break;
+      case BillingInterval.QUARTERLY:
+        periodEnd = this.addDuration(startDate, periodIndex * 3, PlanDurationUnit.MONTHS);
+        break;
+      case BillingInterval.YEARLY:
+        periodEnd = this.addDuration(startDate, periodIndex, PlanDurationUnit.YEARS);
+        break;
+      case BillingInterval.EVERY_30_DAYS:
+      case BillingInterval.CUSTOM:
+        periodEnd = this.addDuration(startDate, periodIndex * 30, PlanDurationUnit.DAYS);
+        break;
+      case BillingInterval.ONCE:
+      default:
+        periodEnd = new Date(maxEndDate.getTime());
+        break;
+    }
+
+    if (periodEnd.getTime() > maxEndDate.getTime()) {
+      return new Date(maxEndDate.getTime());
+    }
+    return periodEnd;
+  }
+
+  /**
+   * Calculates the start and end dates for period periodIndex (1-indexed) of a membership.
+   */
+  public static calculatePeriodDates(
+    startDate: Date,
+    periodIndex: number,
+    interval: BillingInterval,
+    maxEndDate: Date
+  ): { startDate: Date; endDate: Date } {
+    if (interval === BillingInterval.ONCE || periodIndex <= 1) {
+      return {
+        startDate: new Date(startDate.getTime()),
+        endDate: this.calculateAnchoredPeriodEnd(startDate, 1, interval, maxEndDate)
+      };
+    }
+
+    const pStart = this.calculateAnchoredPeriodEnd(startDate, periodIndex - 1, interval, maxEndDate);
+    const pEnd = this.calculateAnchoredPeriodEnd(startDate, periodIndex, interval, maxEndDate);
+
+    return {
+      startDate: pStart,
+      endDate: pEnd
+    };
+  }
+
+  /**
+   * Calculates the end date for a given billing interval starting at startDate, clamped to maxEndDate.
+   */
+  public static calculateBillingPeriodEnd(
+    startDate: Date,
+    interval: BillingInterval,
+    maxEndDate: Date
+  ): Date {
+    return this.calculateAnchoredPeriodEnd(startDate, 1, interval, maxEndDate);
+  }
+
+  /**
+   * Calculates total number of billing periods between startDate and maxEndDate for a given interval.
+   */
+  public static calculateTotalPeriods(
+    startDate: Date,
+    maxEndDate: Date,
+    interval: BillingInterval
+  ): number {
+    if (interval === BillingInterval.ONCE) return 1;
+
+    let periodIndex = 1;
+    while (periodIndex <= 1200) {
+      const periodEnd = this.calculateAnchoredPeriodEnd(startDate, periodIndex, interval, maxEndDate);
+      if (periodEnd.getTime() >= maxEndDate.getTime()) {
+        return periodIndex;
+      }
+      periodIndex++;
+    }
+
+    return Math.max(1, periodIndex);
   }
 }
 
