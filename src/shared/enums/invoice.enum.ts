@@ -1,8 +1,10 @@
 export enum InvoiceStatus {
   DRAFT = 'DRAFT',
   ISSUED = 'ISSUED',
-  VOID = 'VOID',
-  OVERDUE = 'OVERDUE'
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  OVERDUE = 'OVERDUE',
+  VOID = 'VOID'
 }
 
 export enum InvoiceLineItemType {

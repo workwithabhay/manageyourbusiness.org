@@ -709,3 +709,15 @@ Confidential staff internal notes for customer service recovery.
 | `review_feedbacks` | `{ tenantId: 1, customerId: 1 }` | Compound | Customer-specific feedback records |
 | `review_feedbacks` | `{ tenantId: 1, idempotencyKey: 1 }` | **Partial Unique** (`idempotencyKey: { $type: 'string' }`) | Feedback submission deduplication |
 | `review_internal_notes` | `{ tenantId: 1, feedbackId: 1, createdAt: -1 }` | Compound | Chronological internal staff notes per feedback |
+| `payments` | `{ tenantId: 1, paymentNumber: 1 }` | **Compound Unique** | Unique sequential payment number per business |
+| `payments` | `{ tenantId: 1, customerId: 1, paymentDate: -1 }` | Compound | Customer chronological payment history |
+| `payments` | `{ tenantId: 1, status: 1, paymentDate: -1 }` | Compound | Status-filtered payment listings |
+| `payments` | `{ tenantId: 1, 'gateway.orderId': 1 }` | Compound (Partial) | Fast gateway order lookups |
+| `payments` | `{ tenantId: 1, idempotencyKey: 1 }` | **Partial Unique** (`idempotencyKey: { $type: 'string' }`) | Payment creation deduplication |
+| `payment_receipts` | `{ tenantId: 1, receiptNumber: 1 }` | **Compound Unique** | Unique sequential receipt identifier |
+| `payment_receipts` | `{ tenantId: 1, paymentId: 1 }` | **Compound Unique** | One receipt per payment invariant |
+| `payment_receipts` | `{ tenantId: 1, customerId: 1, issuedAt: -1 }` | Compound | Customer receipt history |
+| `payment_counters` | `{ tenantId: 1, period: 1, type: 1 }` | **Compound Unique** | Atomic sequence generation lock |
+| `customer_payment_reminder_claims` | `{ tenantId: 1, invoiceId: 1, milestone: 1 }` | **Compound Unique** | Single-send guarantee across distributed workers |
+| `meter_readings` | `{ tenantId: 1, customerId: 1, readingDate: -1 }` | Compound | Customer meter reading history |
+| `meter_readings` | `{ tenantId: 1, status: 1 }` | Compound | Status-filtered meter reading lists |

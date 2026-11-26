@@ -1,0 +1,45 @@
+export enum PaymentMethod {
+  CASH = 'CASH',
+  UPI = 'UPI',
+  BANK_TRANSFER = 'BANK_TRANSFER',
+  ONLINE_GATEWAY = 'ONLINE_GATEWAY',
+  GATEWAY_RAZORPAY = 'GATEWAY_RAZORPAY',
+  CARD = 'CARD',
+  CHEQUE = 'CHEQUE',
+  NET_BANKING = 'NET_BANKING',
+  OTHER = 'OTHER'
+}
+
+export enum PaymentStatus {
+  PENDING = 'PENDING',
+  SUCCESS = 'SUCCESS',
+  FAILED = 'FAILED',
+  REFUNDED = 'REFUNDED',
+  PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED'
+}
+
+export enum PaymentReceiptStatus {
+  ISSUED = 'ISSUED',
+  CANCELLED = 'CANCELLED'
+}
+
+export enum PaymentGatewayProviderName {
+  RAZORPAY = 'RAZORPAY',
+  MOCK = 'MOCK'
+}
+
+export enum CustomerReminderMilestone {
+  THREE_DAY_BEFORE = '3_DAY_BEFORE',
+  ONE_DAY_BEFORE = '1_DAY_BEFORE',
+  DUE_DATE = 'DUE_DATE',
+  ONE_DAY_OVERDUE = '1_DAY_OVERDUE',
+  TWO_DAY_OVERDUE = '2_DAY_OVERDUE',
+  THREE_DAY_OVERDUE = '3_DAY_OVERDUE',
+  SEVEN_DAY_DEFAULTER = '7_DAY_DEFAULTER'
+}
+
+export enum MeterReadingStatus {
+  DRAFT = 'DRAFT',
+  CONFIRMED = 'CONFIRMED',
+  INVOICED = 'INVOICED'
+}

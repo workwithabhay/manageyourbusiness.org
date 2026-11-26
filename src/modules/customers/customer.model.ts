@@ -15,6 +15,13 @@ export interface ICustomerEmergencyContact {
   relation?: string;
 }
 
+export interface IDefaulterHistoryEntry {
+  status: boolean;
+  reason: string;
+  timestamp: Date;
+  changedBy?: Types.ObjectId | 'SYSTEM';
+}
+
 export interface ICustomer extends Document {
   _id: Types.ObjectId;
   tenantId: Types.ObjectId;
@@ -34,6 +41,10 @@ export interface ICustomer extends Document {
   emergencyContact?: ICustomerEmergencyContact;
   customFields: Record<string, unknown>;
   status: CustomerStatus;
+  isDefaulter: boolean;
+  defaulterSince?: Date;
+  defaulterReason?: string;
+  defaulterHistory?: IDefaulterHistoryEntry[];
   registrationSource: RegistrationSource;
   registrationFormId?: Types.ObjectId;
   registrationFormVersion?: number;
@@ -136,6 +147,26 @@ const customerSchema = new Schema<ICustomer>(
       enum: Object.values(CustomerStatus),
       default: CustomerStatus.ACTIVE
     },
+    isDefaulter: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
+    defaulterSince: {
+      type: Date
+    },
+    defaulterReason: {
+      type: String,
+      trim: true
+    },
+    defaulterHistory: [
+      {
+        status: { type: Boolean, required: true },
+        reason: { type: String, required: true },
+        timestamp: { type: Date, default: Date.now },
+        changedBy: { type: Schema.Types.Mixed }
+      }
+    ],
     registrationSource: {
       type: String,
       enum: Object.values(RegistrationSource),
@@ -177,6 +208,7 @@ customerSchema.index({ tenantId: 1, status: 1, createdAt: -1 });
 customerSchema.index({ tenantId: 1, normalizedPhone: 1 }, { unique: true });
 customerSchema.index({ tenantId: 1, normalizedEmail: 1 }, { sparse: true });
 customerSchema.index({ tenantId: 1, branchId: 1 });
+customerSchema.index({ tenantId: 1, isDefaulter: 1 });
 
 export const CustomerModel = model<ICustomer>('Customer', customerSchema);
 

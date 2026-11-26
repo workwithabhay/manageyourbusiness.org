@@ -11,7 +11,7 @@ Production-grade, secure, multi-tenant backend foundation for membership and bus
 | 3 | Memberships, Plans, Custom Charges, Billing Cycles and Invoice Engine | COMPLETED — AUDITED & VERIFIED | Configurable plans, custom charges, authoritative pricing, recurring billing engine, anchored calendar arithmetic, immutable invoice engine | 59/59 tests passing (133/133 cumulative 100%) | 2026-11-25 |
 | 4 | QR Attendance, Location Verification, Check-in/Check-out and Attendance Logs | COMPLETED — AUDITED & VERIFIED | 32-byte hashed QR tokens, Haversine geofence verification, check-in/out state machine, live attendance & customer history | 51/51 tests passing (184/184 cumulative 100%) | 2026-11-26 |
 | 5 | Reviews, Feedback Collection, Review QR and Google Business Integration | COMPLETED — AUDITED & VERIFIED | Hashed Review QRs, token rotation, strict anti-review gating Google integration, service recovery workflow, aggregation analytics | 53/53 tests passing (237/237 cumulative 100%) | 2026-11-26 |
-| 6 | Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation | NOT STARTED | Not started | Not started | — |
+| 6 | Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation | COMPLETED — AUDITED & VERIFIED | Integer paise financial ledger, invoice settlement, Razorpay & mock gateway, sequential receipts (REC-YYYY-XXXXXX), raw HMAC webhooks, distributed reminders & defaulter tracking, electricity utility billing | 19/19 tests passing (256/256 cumulative 100%) | 2026-11-26 |
 | 7 | Super Admin, Analytics, Reporting, Security Hardening and Production Readiness | NOT STARTED | Not started | Not started | — |
 
 ---
@@ -77,6 +77,20 @@ npm run dev
 - **Membership Policy Enforcement**: Tenant-configurable policy (`REQUIRE_ACTIVE_MEMBERSHIP` vs `ALLOW_ALL_CUSTOMERS`), verifying active/scheduled memberships and multi-branch applicability.
 - **Real-Time Presence & Personal History**: Instant "currently inside" headcount with live duration calculation, customer personal history, and multi-dimensional staff reporting.
 - **Audit-Logged Manual Operations**: Manual entry, manual close, time correction, and voiding with mandatory staff reason tracking and coordinate privacy redaction.
+
+---
+
+## Phase 6 Highlights: Customer Payments, Gateways, Reminders & Defaulter Automation
+
+- **Integer Minor-Unit Ledger (Paise)**: Zero floating-point rounding errors across amounts, subtotals, taxes, discounts, balances, and utility units.
+- **Invoice Settlement & Reconciliation**: Automatic status reconciliation (`ISSUED` -> `PARTIALLY_PAID` -> `PAID`) with outstanding balance recalculation and terminal `VOID` protection.
+- **Atomic Sequential Receipts**: Per-tenant atomic sequence generator (`REC-YYYY-XXXXXX` and `PAY-YYYY-XXXXXX`) with immutable snapshots of tenant, customer, and payment state.
+- **Payment Gateway Abstraction**: Extensible `IPaymentGatewayProvider` interface with server-side `RazorpayProvider` and deterministic `MockGatewayProvider`.
+- **Raw Request Body Webhooks**: Webhook signatures verified against raw unparsed request buffer (`req.rawBody`) with HMAC-SHA256 and idempotency replay protection.
+- **Multi-Instance Safe Reminders**: Distributed lock (`customer_payment_reminder_job`) combined with compound unique database claims on `{ tenantId, invoiceId, milestone }`.
+- **Automated Defaulter Management**: 7-day overdue invoices auto-flag customers as defaulters with an auditable history timeline, and auto-resolve upon full debt clearance.
+- **Electricity & Sub-Meter Utility Billing**: Full meter-reading lifecycle (`MeterReadingModel`), non-decreasing validation, paise calculation, and conversion to invoices.
+
 
 ---
 

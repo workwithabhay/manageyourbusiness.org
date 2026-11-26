@@ -774,3 +774,93 @@ Retrieve aggregated review analytics and service recovery KPIs.
   }
   ```
 
+---
+
+## 7. Payment, Gateway, Receipts & Utility Billing Endpoints (`/api/v1/payments` & `/api/v1/meter-readings`)
+
+### `POST /api/v1/payments/manual`
+Record manual payment (cash, upi, bank transfer, card, cheque), allocate to invoice(s), update invoice balances, and issue receipt.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+- **Request Body**:
+  ```json
+  {
+    "customerId": "64d...",
+    "totalAmount": 50000,
+    "currency": "INR",
+    "method": "CASH",
+    "reference": "CASH-REC-101",
+    "allocations": [
+      { "invoiceId": "64e...", "amount": 50000 }
+    ],
+    "idempotencyKey": "uuid-v4-string"
+  }
+  ```
+- **Response**: `201 Created` with `{ payment, receipt }`.
+
+### `POST /api/v1/payments/order`
+Create payment gateway order (Razorpay or Mock).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT, CUSTOMER)`
+- **Request Body**: `{ "customerId": "64d...", "totalAmount": 45000, "provider": "RAZORPAY" }`
+- **Response**: `201 Created` with `{ payment, order }`.
+
+### `POST /api/v1/payments/verify`
+Verify gateway signature and settle payment against invoice(s).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT, CUSTOMER)`
+- **Request Body**: `{ "orderId": "order_xxx", "paymentId": "pay_xxx", "signature": "hex_sig" }`
+- **Response**: `200 OK` with `{ payment, receipt }`.
+
+### `POST /api/v1/payments/webhook`
+Public webhook endpoint for gateway callbacks. Verifies HMAC signature against `req.rawBody`.
+- **Headers**: `x-razorpay-signature`
+- **Response**: `200 OK` with `{ "received": true }`.
+
+### `POST /api/v1/payments/:id/refund`
+Issue partial or full refund, reverse invoice paid amount, and cancel receipt on full refund.
+- **Middleware**: `requireRoles(OWNER, ADMIN, ACCOUNTANT)`
+- **Request Body**: `{ "amount": 25000, "reason": "Customer cancellation" }`
+- **Response**: `200 OK` with updated payment.
+
+### `GET /api/v1/payments`
+List payments with multi-field filtering and pagination.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `GET /api/v1/payments/:id/receipt`
+Retrieve official payment receipt with immutable snapshots.
+- **Middleware**: Staff & Customer (scoped)
+
+### `POST /api/v1/payments/receipts/:id/cancel`
+Cancel receipt with staff reason tracking.
+- **Middleware**: `requireRoles(OWNER, ADMIN, ACCOUNTANT)`
+
+### `GET /api/v1/payments/analytics`
+Financial metrics: total collected, refunded, net collected, method breakdown, outstanding balance, and defaulters.
+- **Middleware**: `requireRoles(OWNER, ADMIN, ACCOUNTANT)`
+
+### `POST /api/v1/payments/reminders/run`
+Trigger customer payment reminder evaluation manually.
+- **Middleware**: `requireRoles(OWNER, ADMIN)`
+
+### `POST /api/v1/meter-readings`
+Record electricity sub-meter reading in draft status.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`
+- **Request Body**:
+  ```json
+  {
+    "customerId": "64d...",
+    "meterIdentifier": "MTR-SUB-01",
+    "previousReading": 1200,
+    "currentReading": 1350,
+    "ratePerUnitPaise": 800,
+    "notes": "Desk 4 submeter"
+  }
+  ```
+
+### `POST /api/v1/meter-readings/:id/confirm`
+Confirm draft meter reading.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`
+
+### `POST /api/v1/meter-readings/:id/invoice`
+Convert confirmed meter reading into official customer invoice.
+- **Middleware**: `requireRoles(OWNER, ADMIN, ACCOUNTANT)`
+
+

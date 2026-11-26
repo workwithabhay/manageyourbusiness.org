@@ -106,3 +106,25 @@ The project is structured into 7 distinct commercial-grade phases:
   - Multi-industry adaptability across Gyms, PGs, Hostels, Libraries, Yoga Studios, Salons, and Wellness Centers without hardcoded industry terms.
   - Strict input sanitization rejecting non-HTTPS or script schemes in Google review URLs (`javascript:`, `http://`, data URIs).
   - Comprehensive test suite covering unit validation, full integration lifecycle, security/anti-gating guarantees, and high concurrency deduplication.
+
+---
+
+## Phase 6: Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation
+- **Status**: `COMPLETED — AUDITED & VERIFIED`
+- **Completed On**: 2026-11-26
+- **Completion Report**: `docs/PHASE_6_COMPLETION_REPORT.md`
+- **Verification**: 19 automated tests passed across 4 test suites; 256/256 cumulative tests passing (100% across 35 test files).
+- **Key Modules Delivered**:
+  - Financial ledger storing and computing all monetary quantities in integer minor units (paise for INR).
+  - Invoice status reconciliation state machine (`ISSUED`, `PARTIALLY_PAID`, `PAID`, `OVERDUE`, `VOID`) via pre-save Mongoose hook.
+  - Concurrency-safe atomic sequential numbering for payments (`PAY-YYYY-XXXXXX`) and receipts (`REC-YYYY-XXXXXX`) via `PaymentCounterModel`.
+  - Immutable payment receipts (`PaymentReceiptModel`) snapshotting business profile, customer identity, payment details, and invoice allocations.
+  - Reversible payment refund processing restoring invoice outstanding balances, transitioning statuses, and cancelling receipts upon full refund.
+  - Payment gateway abstraction (`IPaymentGatewayProvider`) with `RazorpayProvider` and `MockGatewayProvider`.
+  - Cryptographic timing-safe payment signature verification using `crypto.timingSafeEqual` with buffer length check.
+  - Raw request buffer (`req.rawBody`) HMAC-SHA256 webhook signature verification with idempotent delivery handling.
+  - Multi-instance distributed customer payment reminder job (`CustomerPaymentReminderJob`) claiming milestones (`3_DAY_BEFORE`, `1_DAY_BEFORE`, `DUE_DATE`, `1_DAY_OVERDUE`, `2_DAY_OVERDUE`, `3_DAY_OVERDUE`, `7_DAY_DEFAULTER`) via `CustomerPaymentReminderClaimModel` compound unique constraints.
+  - Customer defaulter automation (`CustomerModel.isDefaulter`) tracking an auditable `defaulterHistory` array and auto-clearing upon debt settlement.
+  - Sub-meter electricity billing module (`MeterReadingModel`), consumption unit math, paise charge calculation, and conversion into official invoices (`generateInvoiceForReading`).
+  - Financial analytics endpoint (`GET /api/v1/payments/analytics`) aggregating total collections, refunds, net revenue, payment method breakdowns, outstanding debts, and defaulter metrics.
+  - Full RBAC integration aligned with Phase 1–5 roles (`OWNER`, `ADMIN`, `MANAGER`, `RECEPTIONIST`, `ACCOUNTANT`, `CUSTOMER`).

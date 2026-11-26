@@ -1,4 +1,5 @@
 import { SubscriptionReminderJob } from './subscriptionReminder.job';
+import { CustomerPaymentReminderJob } from './customerPaymentReminder.job';
 import { SessionCleanupJob } from './sessionCleanup.job';
 import { logger } from '../observability/logger';
 
@@ -26,6 +27,7 @@ export class BackgroundScheduler {
     try {
       await SessionCleanupJob.execute();
       await SubscriptionReminderJob.execute();
+      await CustomerPaymentReminderJob.execute();
     } catch (err) {
       logger.error({ err }, 'Error running background scheduler jobs');
     } finally {

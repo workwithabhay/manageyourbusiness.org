@@ -56,6 +56,10 @@ export interface IInvoice extends Document {
   discountTotal: number;
   taxTotal: number;
   totalAmount: number;
+  paidAmount: number;
+  outstandingBalance: number;
+  paidAt?: Date;
+  lastPaymentDate?: Date;
   currency: string;
   status: InvoiceStatus;
   voidDetails?: IInvoiceVoidDetails;
@@ -149,6 +153,24 @@ const invoiceSchema = new Schema<IInvoice>(
       required: true,
       min: 0
     },
+    paidAmount: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0
+    },
+    outstandingBalance: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0
+    },
+    paidAt: {
+      type: Date
+    },
+    lastPaymentDate: {
+      type: Date
+    },
     currency: {
       type: String,
       default: 'INR',
@@ -203,6 +225,26 @@ invoiceSchema.index(
     }
   }
 );
+
+invoiceSchema.pre('save', function () {
+  if (this.isModified('totalAmount') || this.isModified('paidAmount') || this.isNew) {
+    if (this.paidAmount === undefined || this.paidAmount === null) {
+      this.paidAmount = 0;
+    }
+    this.outstandingBalance = Math.max(0, this.totalAmount - this.paidAmount);
+
+    if (this.status !== InvoiceStatus.VOID) {
+      if (this.totalAmount > 0 && this.paidAmount >= this.totalAmount) {
+        this.status = InvoiceStatus.PAID;
+        if (!this.paidAt) {
+          this.paidAt = new Date();
+        }
+      } else if (this.paidAmount > 0 && this.paidAmount < this.totalAmount) {
+        this.status = InvoiceStatus.PARTIALLY_PAID;
+      }
+    }
+  }
+});
 
 export const InvoiceModel = model<IInvoice>('Invoice', invoiceSchema);
 

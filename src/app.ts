@@ -25,6 +25,8 @@ import { invoiceRoutes } from './modules/invoices/invoice.routes';
 import { attendanceRoutes } from './modules/attendance/attendance.routes';
 import { reviewRoutes } from './modules/reviews/review.routes';
 import { publicReviewRoutes } from './modules/reviews/publicReview.routes';
+import { paymentRoutes } from './modules/payments/payment.routes';
+import { meterReadingRoutes } from './modules/electricity/meterReading.routes';
 
 export const createApp = (): Application => {
   const app = express();
@@ -37,7 +39,14 @@ export const createApp = (): Application => {
   app.use(requestIdMiddleware);
 
   // Body Parsing & Cookies
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf;
+      }
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(cookieParser(env.COOKIE_SECRET));
 
@@ -73,6 +82,8 @@ export const createApp = (): Application => {
   app.use('/api/v1/attendance', attendanceRoutes);
   app.use('/api/v1/reviews', reviewRoutes);
   app.use('/api/v1/public/reviews', publicReviewRoutes);
+  app.use('/api/v1/payments', paymentRoutes);
+  app.use('/api/v1/meter-readings', meterReadingRoutes);
 
   // 404 Handler
   app.use(notFoundHandler);
