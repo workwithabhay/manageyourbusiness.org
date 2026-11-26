@@ -572,6 +572,80 @@ Records every customer check-in, check-out, manual correction, and status transi
 }
 ```
 
+### `review_qrs`
+Review QR configuration, branding, theme, and hashed token metadata.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,           // ref: 'Tenant'
+  branchId?: ObjectId,          // ref: 'Branch'
+  name: string,
+  code: string,                 // e.g. 'REV-QR-4F8A12'
+  tokenHash: string,            // SHA-256 hash of 32-byte crypto token (Unique)
+  status: 'ACTIVE' | 'INACTIVE' | 'ROTATED',
+  expiresAt?: Date,
+  greeting?: string,
+  description?: string,
+  theme: {
+    primaryColor?: string,
+    backgroundColor?: string,
+    logoUrl?: string
+  },
+  googleReviewUrl?: string,
+  publicReviewEnabled: boolean, // default: true
+  rotatedAt?: Date,
+  lastRotatedBy?: ObjectId,     // ref: 'User'
+  deactivatedAt?: Date,
+  deactivatedBy?: ObjectId,     // ref: 'User'
+  createdBy: ObjectId,          // ref: 'User'
+  updatedBy: ObjectId,          // ref: 'User'
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `review_feedbacks`
+Customer feedback, 1-to-5 star rating, service recovery status, and anti-gating audit record.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,           // ref: 'Tenant'
+  branchId?: ObjectId,          // ref: 'Branch'
+  reviewQrId?: ObjectId,        // ref: 'ReviewQr'
+  customerId?: ObjectId,        // ref: 'Customer' (auto-linked if phone/email matched)
+  customerName: string,         // default: 'Anonymous'
+  customerEmail?: string,
+  customerPhone?: string,
+  rating: number,               // 1 to 5 integer
+  feedbackText?: string,
+  tags?: string[],
+  feedbackStatus: 'NEW' | 'UNDER_REVIEW' | 'CONTACTED' | 'RESOLVED' | 'CLOSED',
+  source: 'PUBLIC_QR' | 'DIRECT_LINK' | 'MANUAL',
+  publicReviewLinkShown: boolean, // Unconditional anti-gating audit verification
+  idempotencyKey?: string,
+  submittedAt: Date,
+  resolvedAt?: Date,
+  resolvedBy?: ObjectId,        // ref: 'User'
+  resolutionNotes?: string,
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `review_internal_notes`
+Confidential staff internal notes for customer service recovery.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,           // ref: 'Tenant'
+  feedbackId: ObjectId,         // ref: 'ReviewFeedback'
+  staffId: ObjectId,            // ref: 'User'
+  note: string,                 // 1-2000 characters
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
 ---
 
 ## 2. Database Indexes & Constraints
@@ -624,3 +698,14 @@ Records every customer check-in, check-out, manual correction, and status transi
 | `attendance_logs` | `{ tenantId: 1, branchId: 1, checkInTime: -1 }` | Compound | Branch-level chronological attendance |
 | `attendance_logs` | `{ tenantId: 1, customerId: 1, checkInTime: -1 }` | Compound | Customer attendance history |
 | `attendance_logs` | `{ tenantId: 1, status: 1, checkInTime: -1 }` | Compound | Live currently-inside query & logs |
+| `review_qrs` | `{ tokenHash: 1 }` | **Unique** | Public QR cryptographic token resolution |
+| `review_qrs` | `{ tenantId: 1, code: 1 }` | **Compound Unique** | Unique review QR code per business |
+| `review_qrs` | `{ tenantId: 1, branchId: 1, status: 1 }` | Compound | Branch QR code lookup |
+| `review_qrs` | `{ tenantId: 1, createdAt: -1 }` | Compound | Reverse-chronological QR list |
+| `review_feedbacks` | `{ tenantId: 1, createdAt: -1 }` | Compound | Reverse-chronological feedback list |
+| `review_feedbacks` | `{ tenantId: 1, rating: 1 }` | Compound | Rating-based feedback filtering |
+| `review_feedbacks` | `{ tenantId: 1, feedbackStatus: 1 }` | Compound | Status-based feedback filtering |
+| `review_feedbacks` | `{ tenantId: 1, branchId: 1, createdAt: -1 }` | Compound | Branch-level feedback history |
+| `review_feedbacks` | `{ tenantId: 1, customerId: 1 }` | Compound | Customer-specific feedback records |
+| `review_feedbacks` | `{ tenantId: 1, idempotencyKey: 1 }` | **Partial Unique** (`idempotencyKey: { $type: 'string' }`) | Feedback submission deduplication |
+| `review_internal_notes` | `{ tenantId: 1, feedbackId: 1, createdAt: -1 }` | Compound | Chronological internal staff notes per feedback |

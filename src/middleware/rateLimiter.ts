@@ -87,3 +87,20 @@ export const publicRegistrationRateLimiter = rateLimit({
     );
   }
 });
+
+// Dedicated Public Review submission rate limiter (e.g. 20 submissions per 15 mins)
+export const publicReviewRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.NODE_ENV === 'test' ? 10000 : 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  handler: (req, res) => {
+    ResponseUtil.error(
+      res,
+      'Too many review submissions. Please try again after 15 minutes.',
+      429,
+      ErrorCodes.RATE_LIMIT_EXCEEDED
+    );
+  }
+});

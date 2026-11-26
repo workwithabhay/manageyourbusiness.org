@@ -642,3 +642,135 @@ Void an attendance session with mandatory audit reason.
 - **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
 - **Request Body**: `{ "reason": "Accidental duplicate manual entry" }`
 
+---
+
+## 9. Review, Feedback & Google Integration Endpoints
+
+### Public Review Endpoints (`/api/v1/public/reviews`)
+
+#### `GET /api/v1/public/reviews/:token`
+Fetch public landing page details (branding, greetings, theme, Google review toggle) without requiring authentication.
+- **Rate Limit**: Global API rate limit.
+- **Path Param**: `token` (64-char hex string).
+- **Response**: `{ success: true, data: { businessName, branchName, name, greeting, description, theme, publicReviewEnabled, googleReviewEnabled } }`
+
+#### `POST /api/v1/public/reviews/:token/submit`
+Submit customer feedback with unconditional Google Business Review invitation (STRICT ANTI-REVIEW GATING).
+- **Rate Limit**: `publicReviewRateLimiter` (20 req / 15 min / IP).
+- **Path Param**: `token` (64-char hex string).
+- **Request Body**:
+  ```json
+  {
+    "rating": 5,
+    "feedbackText": "Great atmosphere and friendly staff",
+    "tags": ["cleanliness", "staff"],
+    "customerName": "Rohan Verma",
+    "customerEmail": "rohan@example.com",
+    "customerPhone": "+919876543210",
+    "idempotencyKey": "uuid-v4-string"
+  }
+  ```
+- **Response (201 Created / 200 Replayed)**:
+  ```json
+  {
+    "success": true,
+    "message": "Thank you for your feedback!",
+    "data": {
+      "success": true,
+      "feedbackId": "string",
+      "rating": 5,
+      "googleReviewUrl": "https://g.page/r/.../review",
+      "googleReviewInvitation": "We invite you to also share your review publicly on Google!"
+    }
+  }
+  ```
+
+---
+
+### Staff Review & QR Management Endpoints (`/api/v1/reviews`)
+*All staff review endpoints require: `authenticate`, `resolveTenant`, `tenantStatusGuard`, `subscriptionGuard`, `requireMembership`.*
+
+#### `POST /api/v1/reviews/qr`
+Create new Review QR code with branding and Google Review URL.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Request Body**:
+  ```json
+  {
+    "name": "Reception Desk QR",
+    "branchId": "string (optional)",
+    "greeting": "How was your experience?",
+    "description": "We value your honest feedback.",
+    "googleReviewUrl": "https://g.page/r/.../review",
+    "publicReviewEnabled": true,
+    "theme": {
+      "primaryColor": "#10B981",
+      "backgroundColor": "#F0FDF4",
+      "logoUrl": "https://..."
+    }
+  }
+  ```
+- **Response**: Returns `{ qr, rawToken }`. Note: `rawToken` is revealed ONLY upon creation.
+
+#### `GET /api/v1/reviews/qr`
+List all Review QRs for the tenant.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Query Params**: `branchId (optional)`.
+
+#### `GET /api/v1/reviews/qr/:id`
+Get single Review QR details.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+
+#### `PATCH /api/v1/reviews/qr/:id`
+Update Review QR settings, branding, or Google Review URL.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+
+#### `POST /api/v1/reviews/qr/:id/rotate`
+Rotate Review QR secret token, immediately invalidating old token.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Response**: Returns `{ qr, rawToken }`.
+
+#### `POST /api/v1/reviews/qr/:id/deactivate`
+Deactivate Review QR code, rejecting future public submissions.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Request Body**: `{ "reason": "string (optional)" }`
+
+#### `GET /api/v1/reviews`
+List feedback with pagination and filters.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Query Params**: `page`, `limit`, `rating` (1-5), `status` (`NEW`, `UNDER_REVIEW`, `CONTACTED`, `RESOLVED`, `CLOSED`), `branchId`, `startDate`, `endDate`, `search`.
+
+#### `GET /api/v1/reviews/:id`
+Retrieve feedback details by ID with attached internal staff notes.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+
+#### `PATCH /api/v1/reviews/:id/status`
+Update feedback service recovery status.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Request Body**: `{ "status": "RESOLVED", "resolutionNotes": "string (optional)" }`
+
+#### `POST /api/v1/reviews/:id/notes`
+Add private internal staff note to feedback.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Request Body**: `{ "note": "Contacted member via phone, resolved issue" }`
+
+#### `GET /api/v1/reviews/:id/notes`
+List private internal staff notes for feedback.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+
+#### `GET /api/v1/reviews/analytics`
+Retrieve aggregated review analytics and service recovery KPIs.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Query Params**: `branchId (optional)`, `startDate (optional)`, `endDate (optional)`.
+- **Response**:
+  ```json
+  {
+    "totalCount": 42,
+    "averageRating": 4.67,
+    "ratingDistribution": { "1": 1, "2": 2, "3": 3, "4": 12, "5": 24 },
+    "statusBreakdown": { "NEW": 5, "UNDER_REVIEW": 2, "CONTACTED": 3, "RESOLVED": 28, "CLOSED": 4 },
+    "resolutionRatePercent": 76.19,
+    "branchBreakdown": [{ "branchId": "string", "count": 25, "averageRating": 4.8 }],
+    "dailyTrends": [{ "date": "2026-11-26", "count": 8, "averageRating": 4.75 }]
+  }
+  ```
+

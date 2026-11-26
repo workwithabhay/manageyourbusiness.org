@@ -87,3 +87,21 @@ The project is structured into 7 distinct commercial-grade phases:
   - Manual Attendance Operations (`POST /api/v1/attendance/manual`, `PATCH /api/v1/attendance/:id/manual-close`, `PATCH /api/v1/attendance/:id/correct`, `POST /api/v1/attendance/:id/void`) with mandatory staff reasoning and audit trail tracking.
   - Coordinate privacy protection redacting raw coordinates from all audit logs.
   - Comprehensive unit, integration, security, and concurrency test suites.
+
+---
+
+## Phase 5: Reviews, Feedback Collection, Review QR and Google Business Integration
+- **Status**: `COMPLETED — AUDITED & VERIFIED`
+- **Completed On**: 2026-11-26
+- **Completion Report**: `docs/PHASE_5_COMPLETION_REPORT.md`
+- **Verification**: 45 automated tests passed across 4 test suites; 229/229 cumulative tests passing (100% across 31 test files).
+- **Key Modules Delivered**:
+  - Secure Review QR Subsystem (`ReviewQrModel`) using 32-byte crypto random tokens, SHA-256 one-way hashing (`tokenHash`), instant rotation, deactivation, and schema-level tokenHash redaction.
+  - Public Review Landing Portal (`GET /api/v1/public/reviews/:token`) providing tenant/branch branding, greeting, and custom theme without leaking internal IDs or staff secrets.
+  - Unconditional Anti-Review Gating Google Business Review Integration (`POST /api/v1/public/reviews/:token/submit`): 1-star, 2-star, 3-star, 4-star, and 5-star ratings unconditionally receive the identical Google review URL and invitation without any redirection or suppression.
+  - Customer Review Submission Engine with optional CRM customer resolution (normalized phone/email linking), anonymous submission support, rate limiting (`publicReviewRateLimiter`), and MongoDB compound partial unique idempotency (`{ tenantId: 1, idempotencyKey: 1 }`).
+  - Private Feedback & Service Recovery Management (`ReviewFeedbackModel`) supporting multi-stage lifecycle (`NEW`, `UNDER_REVIEW`, `CONTACTED`, `RESOLVED`, `CLOSED`), resolution notes, staff tracking, and private internal notes (`ReviewInternalNoteModel`).
+  - Review Analytics & Metrics Engine (`GET /api/v1/reviews/analytics`) utilizing a single MongoDB aggregation pipeline with multi-facet grouping for average ratings, 1-to-5 star distribution, volume trends, branch breakdowns, and service recovery resolution rates.
+  - Multi-industry adaptability across Gyms, PGs, Hostels, Libraries, Yoga Studios, Salons, and Wellness Centers without hardcoded industry terms.
+  - Strict input sanitization rejecting non-HTTPS or script schemes in Google review URLs (`javascript:`, `http://`, data URIs).
+  - Comprehensive test suite covering unit validation, full integration lifecycle, security/anti-gating guarantees, and high concurrency deduplication.

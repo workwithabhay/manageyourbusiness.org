@@ -167,3 +167,4 @@
 2. **Branch Staff Scoping**: Staff members currently hold tenant-level roles. Restricting staff access to specific branches within a multi-branch tenant can be added if required in platform governance (Phase 7).
 
 **Phase 4 is fully audited, verified, and accepted.**
+
