@@ -17,3 +17,4 @@ export enum FeedbackSource {
   DIRECT_LINK = 'DIRECT_LINK',
   MANUAL = 'MANUAL'
 }
+

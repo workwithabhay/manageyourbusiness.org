@@ -152,6 +152,27 @@ export class PublicReviewService {
       });
 
       if (existing) {
+        // Payload mismatch validation: reject if previously submitted with different rating or conflicting identity
+        const ratingMismatch = existing.rating !== input.rating;
+        const phoneMismatch = Boolean(
+          input.customerPhone &&
+            existing.customerPhone &&
+            CryptoUtil.normalizePhone(input.customerPhone) !== CryptoUtil.normalizePhone(existing.customerPhone)
+        );
+        const emailMismatch = Boolean(
+          input.customerEmail &&
+            existing.customerEmail &&
+            CryptoUtil.normalizeEmail(input.customerEmail) !== CryptoUtil.normalizeEmail(existing.customerEmail)
+        );
+
+        if (ratingMismatch || phoneMismatch || emailMismatch) {
+          throw new AppError(
+            409,
+            'Idempotency key was previously submitted with a different rating or payload.',
+            ErrorCodes.IDEMPOTENCY_CONFLICT
+          );
+        }
+
         // Return existing submission result (idempotent replay)
         const googleReviewUrl = qr.publicReviewEnabled && qr.googleReviewUrl ? qr.googleReviewUrl : null;
         const googleReviewInvitation = googleReviewUrl
@@ -170,33 +191,51 @@ export class PublicReviewService {
       }
     }
 
-    // Customer resolution (optional linking)
+    // Customer resolution (optional linking with ambiguity protection)
     let customerId: Types.ObjectId | undefined;
     let customerName = input.customerName?.trim();
 
-    if (input.customerPhone) {
-      const normalizedPhone = CryptoUtil.normalizePhone(input.customerPhone);
-      const customer = await CustomerModel.findOne({
+    const normalizedPhone = input.customerPhone ? CryptoUtil.normalizePhone(input.customerPhone) : undefined;
+    const normalizedEmail = input.customerEmail ? CryptoUtil.normalizeEmail(input.customerEmail) : undefined;
+
+    let phoneCustomer = null;
+    let emailCustomer = null;
+
+    if (normalizedPhone) {
+      phoneCustomer = await CustomerModel.findOne({
         tenantId: qr.tenantId,
         normalizedPhone
       });
-      if (customer) {
-        customerId = customer._id;
-        if (!customerName) {
-          customerName = customer.fullName;
-        }
-      }
-    } else if (input.customerEmail) {
-      const normalizedEmail = CryptoUtil.normalizeEmail(input.customerEmail);
-      const customer = await CustomerModel.findOne({
+    }
+
+    if (normalizedEmail) {
+      emailCustomer = await CustomerModel.findOne({
         tenantId: qr.tenantId,
         normalizedEmail
       });
-      if (customer) {
-        customerId = customer._id;
+    }
+
+    // Ambiguity check: if both phone and email were supplied and belong to DIFFERENT customers
+    if (phoneCustomer && emailCustomer) {
+      if (phoneCustomer._id.equals(emailCustomer._id)) {
+        // Unambiguous identity match
+        customerId = phoneCustomer._id;
         if (!customerName) {
-          customerName = customer.fullName;
+          customerName = phoneCustomer.fullName;
         }
+      } else {
+        // Conflicting identities! Do not link to either customer to avoid cross-customer data corruption
+        customerId = undefined;
+      }
+    } else if (phoneCustomer) {
+      customerId = phoneCustomer._id;
+      if (!customerName) {
+        customerName = phoneCustomer.fullName;
+      }
+    } else if (emailCustomer) {
+      customerId = emailCustomer._id;
+      if (!customerName) {
+        customerName = emailCustomer.fullName;
       }
     }
 
@@ -234,6 +273,14 @@ export class PublicReviewService {
           idempotencyKey: input.idempotencyKey.trim()
         });
         if (replayedFeedback) {
+          // Payload mismatch validation on concurrent collision replay
+          if (replayedFeedback.rating !== input.rating) {
+            throw new AppError(
+              409,
+              'Idempotency key was previously submitted with a different rating or payload.',
+              ErrorCodes.IDEMPOTENCY_CONFLICT
+            );
+          }
           const googleReviewUrl = qr.publicReviewEnabled && qr.googleReviewUrl ? qr.googleReviewUrl : null;
           return {
             success: true,
@@ -287,3 +334,4 @@ export class PublicReviewService {
     };
   }
 }
+

@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { ReviewFeedbackModel, IReviewFeedback } from './reviewFeedback.model';
 import { ReviewInternalNoteModel, IReviewInternalNote } from './reviewInternalNote.model';
+import { BranchModel } from '../branches/branch.model';
 import { FeedbackStatus } from '../../shared/enums/review.enum';
 import { AppError } from '../../shared/errors/appError';
 import { ErrorCodes } from '../../shared/errors/errorCodes';
@@ -282,6 +283,16 @@ export class ReviewFeedbackService {
     };
 
     if (query.branchId) {
+      if (!Types.ObjectId.isValid(query.branchId)) {
+        throw new AppError(400, 'Invalid branch ID format', ErrorCodes.VALIDATION_ERROR);
+      }
+      const branch = await BranchModel.findOne({
+        _id: new Types.ObjectId(query.branchId),
+        tenantId: new Types.ObjectId(String(tenantId))
+      });
+      if (!branch) {
+        throw new AppError(404, 'Branch not found or belongs to another business', ErrorCodes.RESOURCE_NOT_FOUND);
+      }
       matchStage.branchId = new Types.ObjectId(query.branchId);
     }
 

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Types } from 'mongoose';
 import { ReviewQrModel, IReviewQr, IReviewQrTheme } from './reviewQr.model';
+import { BranchModel } from '../branches/branch.model';
 import { ReviewQrStatus } from '../../shared/enums/review.enum';
 import { AppError } from '../../shared/errors/appError';
 import { ErrorCodes } from '../../shared/errors/errorCodes';
@@ -62,6 +63,19 @@ export class ReviewQrService {
   ): Promise<ReviewQrCreatedResult> {
     const { rawToken, tokenHash } = this.generateTokenPair();
     const code = this.generateQrCode();
+
+    if (input.branchId) {
+      if (!Types.ObjectId.isValid(input.branchId)) {
+        throw new AppError(400, 'Invalid branch ID format', ErrorCodes.VALIDATION_ERROR);
+      }
+      const branch = await BranchModel.findOne({
+        _id: new Types.ObjectId(input.branchId),
+        tenantId: new Types.ObjectId(String(tenantId))
+      });
+      if (!branch) {
+        throw new AppError(404, 'Branch not found or does not belong to this business', ErrorCodes.RESOURCE_NOT_FOUND);
+      }
+    }
 
     const qr = await ReviewQrModel.create({
       tenantId: new Types.ObjectId(String(tenantId)),
@@ -225,7 +239,21 @@ export class ReviewQrService {
 
     if (input.name !== undefined) qr.name = input.name.trim();
     if (input.branchId !== undefined) {
-      qr.branchId = input.branchId ? new Types.ObjectId(input.branchId) : undefined;
+      if (input.branchId) {
+        if (!Types.ObjectId.isValid(input.branchId)) {
+          throw new AppError(400, 'Invalid branch ID format', ErrorCodes.VALIDATION_ERROR);
+        }
+        const branch = await BranchModel.findOne({
+          _id: new Types.ObjectId(input.branchId),
+          tenantId: new Types.ObjectId(String(tenantId))
+        });
+        if (!branch) {
+          throw new AppError(404, 'Branch not found or does not belong to this business', ErrorCodes.RESOURCE_NOT_FOUND);
+        }
+        qr.branchId = new Types.ObjectId(input.branchId);
+      } else {
+        qr.branchId = undefined;
+      }
     }
     if (input.greeting !== undefined) qr.greeting = input.greeting?.trim();
     if (input.description !== undefined) qr.description = input.description?.trim();

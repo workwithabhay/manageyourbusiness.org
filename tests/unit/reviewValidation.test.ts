@@ -156,6 +156,24 @@ describe('Unit: Review & Feedback Validation Schemas', () => {
     });
   });
 
+  describe('Query Date Range Validation', () => {
+    it('should accept valid date ranges where startDate <= endDate', () => {
+      const valid = listFeedbackQuerySchema.safeParse({
+        startDate: '2026-11-01T00:00:00.000Z',
+        endDate: '2026-11-30T23:59:59.999Z'
+      });
+      expect(valid.success).toBe(true);
+    });
+
+    it('should reject inverted date ranges where startDate > endDate', () => {
+      const invalid = listFeedbackQuerySchema.safeParse({
+        startDate: '2026-11-30T00:00:00.000Z',
+        endDate: '2026-11-01T00:00:00.000Z'
+      });
+      expect(invalid.success).toBe(false);
+    });
+  });
+
   describe('Token Security & Hash integrity', () => {
     it('should verify SHA-256 token hashing produces consistent hex digests', () => {
       const rawToken = crypto.randomBytes(32).toString('hex');
@@ -168,3 +186,4 @@ describe('Unit: Review & Feedback Validation Schemas', () => {
     });
   });
 });
+

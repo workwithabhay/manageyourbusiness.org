@@ -76,19 +76,39 @@ export const createInternalNoteSchema = z.object({
     .max(2000, 'Note cannot exceed 2000 characters')
 });
 
-export const listFeedbackQuerySchema = z.object({
-  rating: z.coerce.number().int().min(1).max(5).optional(),
-  status: z.nativeEnum(FeedbackStatus).optional(),
-  branchId: z.string().trim().optional(),
-  startDate: z.string().datetime().optional(),
-  endDate: z.string().datetime().optional(),
-  search: z.string().trim().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20)
-});
+export const listFeedbackQuerySchema = z
+  .object({
+    rating: z.coerce.number().int().min(1).max(5).optional(),
+    status: z.nativeEnum(FeedbackStatus).optional(),
+    branchId: z.string().trim().optional(),
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().optional(),
+    search: z.string().trim().optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20)
+  })
+  .refine(
+    (data) => {
+      if (data.startDate && data.endDate) {
+        return new Date(data.startDate) <= new Date(data.endDate);
+      }
+      return true;
+    },
+    { message: 'startDate must be less than or equal to endDate' }
+  );
 
-export const reviewAnalyticsQuerySchema = z.object({
-  branchId: z.string().trim().optional(),
-  startDate: z.string().datetime().optional(),
-  endDate: z.string().datetime().optional()
-});
+export const reviewAnalyticsQuerySchema = z
+  .object({
+    branchId: z.string().trim().optional(),
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().optional()
+  })
+  .refine(
+    (data) => {
+      if (data.startDate && data.endDate) {
+        return new Date(data.startDate) <= new Date(data.endDate);
+      }
+      return true;
+    },
+    { message: 'startDate must be less than or equal to endDate' }
+  );

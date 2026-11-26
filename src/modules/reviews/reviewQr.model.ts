@@ -154,3 +154,4 @@ reviewQrSchema.index({ tenantId: 1, code: 1 }, { unique: true });
 reviewQrSchema.index({ tenantId: 1, createdAt: -1 });
 
 export const ReviewQrModel = model<IReviewQr>('ReviewQr', reviewQrSchema);
+

@@ -43,6 +43,23 @@ describe('Integration: Review Lifecycle, QR Management & Staff Operations', () =
       registrationSource: RegistrationSource.MANUAL,
       registeredAt: new Date()
     });
+
+    await CustomerModel.create({
+      tenantId: context.tenant._id,
+      branchId: context.branch._id,
+      customerCode: 'CUST-REV-002',
+      firstName: 'Aman',
+      lastName: 'Verma',
+      fullName: 'Aman Verma',
+      email: 'aman.verma@example.com',
+      normalizedEmail: 'aman.verma@example.com',
+      phone: '+919876500002',
+      normalizedPhone: '9876500002',
+      countryCallingCode: '+91',
+      status: CustomerStatus.ACTIVE,
+      registrationSource: RegistrationSource.MANUAL,
+      registeredAt: new Date()
+    });
   });
 
   describe('1. Review QR Management (Staff Operations)', () => {
@@ -75,6 +92,20 @@ describe('Integration: Review Lifecycle, QR Management & Staff Operations', () =
 
       createdQrId = res.body.data.qr._id;
       activeRawToken = res.body.data.rawToken;
+    });
+
+    it('should reject branchId belonging to another tenant when creating Review QR', async () => {
+      const foreignContext = await TestFactory.createTenantContext({ tenantName: 'Foreign Business' });
+      const res = await request
+        .post('/api/v1/reviews/qr')
+        .set(headers)
+        .send({
+          name: 'Invalid Cross Branch QR',
+          branchId: foreignContext.branch._id.toString()
+        });
+
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('RESOURCE_NOT_FOUND');
     });
 
     it('should list review QRs for the tenant', async () => {
@@ -212,6 +243,43 @@ describe('Integration: Review Lifecycle, QR Management & Staff Operations', () =
       expect(record!.customerName).toBe('Priya Sharma');
     });
 
+    it('should not link customer when ambiguous (phone belongs to Customer A, but email belongs to Customer B)', async () => {
+      const res = await request
+        .post(`/api/v1/public/reviews/${activeRawToken}/submit`)
+        .send({
+          rating: 4,
+          feedbackText: 'Feedback with conflicting identifiers',
+          customerPhone: '9876500001', // Priya's phone
+          customerEmail: 'aman.verma@example.com' // Aman's email
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+
+      const record = await ReviewFeedbackModel.findById(res.body.data.feedbackId);
+      expect(record).not.toBeNull();
+      // Ambiguous: must NOT be linked to either customer
+      expect(record!.customerId).toBeUndefined();
+    });
+
+    it('should ignore arbitrary customerId in request body and not link to it', async () => {
+      const arbitraryId = '507f191e810c19729de860ea';
+      const res = await request
+        .post(`/api/v1/public/reviews/${activeRawToken}/submit`)
+        .send({
+          rating: 5,
+          feedbackText: 'Injection attempt',
+          customerId: arbitraryId
+        } as any);
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+
+      const record = await ReviewFeedbackModel.findById(res.body.data.feedbackId);
+      expect(record).not.toBeNull();
+      expect(record!.customerId).toBeUndefined();
+    });
+
     it('should handle idempotency key gracefully on duplicate submission', async () => {
       const idempotencyKey = 'review-idemp-key-999';
 
@@ -346,6 +414,26 @@ describe('Integration: Review Lifecycle, QR Management & Staff Operations', () =
       // Service recovery resolution rate
       expect(typeof analytics.resolutionRatePercent).toBe('number');
       expect(analytics.resolutionRatePercent).toBeGreaterThan(0);
+    });
+
+    it('should handle analytics gracefully on empty dataset without NaN or errors', async () => {
+      const emptyContext = await TestFactory.createTenantContext({ tenantName: 'Brand New Space' });
+      const emptyHeaders = {
+        Authorization: `Bearer ${emptyContext.accessToken}`,
+        'x-tenant-id': emptyContext.tenant._id.toString()
+      };
+
+      const res = await request.get('/api/v1/reviews/analytics').set(emptyHeaders);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.totalCount).toBe(0);
+      expect(res.body.data.averageRating).toBe(0);
+      expect(res.body.data.resolutionRatePercent).toBe(0);
+      expect(res.body.data.ratingDistribution[1]).toBe(0);
+      expect(res.body.data.ratingDistribution[5]).toBe(0);
+      expect(res.body.data.branchBreakdown).toEqual([]);
+      expect(res.body.data.dailyTrends).toEqual([]);
     });
   });
 

@@ -245,5 +245,58 @@ describe('Security & Policy Compliance: Anti-Gating, Tenant Isolation & Access C
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
+
+    it('Rejects reusing an idempotency key with a conflicting/different payload', async () => {
+      const key = `conflict-idemp-${Date.now()}`;
+
+      // First submission with 5 stars
+      const firstRes = await request
+        .post(`/api/v1/public/reviews/${qrARawToken}/submit`)
+        .send({
+          rating: 5,
+          feedbackText: 'Great service',
+          idempotencyKey: key
+        });
+
+      expect(firstRes.status).toBe(201);
+
+      // Second submission reusing same key with 1 star (payload mismatch)
+      const conflictRes = await request
+        .post(`/api/v1/public/reviews/${qrARawToken}/submit`)
+        .send({
+          rating: 1,
+          feedbackText: 'Changed my mind completely, terrible',
+          idempotencyKey: key
+        });
+
+      expect(conflictRes.status).toBe(409);
+      expect(conflictRes.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+    });
+
+    it('Correctly scopes idempotency keys per tenant without cross-tenant collisions', async () => {
+      // Create QR for Tenant B
+      const qrBResult = await ReviewQrService.createReviewQr(
+        tenantBContext.tenant._id,
+        tenantBContext.user._id,
+        { name: 'Beta QR' }
+      );
+
+      const sharedKey = `shared-tenant-key-${Date.now()}`;
+
+      // Submit in Tenant A
+      const resA = await request
+        .post(`/api/v1/public/reviews/${qrARawToken}/submit`)
+        .send({ rating: 5, idempotencyKey: sharedKey });
+
+      expect(resA.status).toBe(201);
+
+      // Submit in Tenant B with identical idempotencyKey
+      const resB = await request
+        .post(`/api/v1/public/reviews/${qrBResult.rawToken}/submit`)
+        .send({ rating: 4, idempotencyKey: sharedKey });
+
+      expect(resB.status).toBe(201);
+      expect(resA.body.data.feedbackId).not.toBe(resB.body.data.feedbackId);
+    });
   });
 });
