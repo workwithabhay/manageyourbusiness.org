@@ -156,12 +156,21 @@ export class MeterReadingService {
     const tId = new Types.ObjectId(tenantId.toString());
     const rId = new Types.ObjectId(readingId.toString());
 
-    const reading = await MeterReadingModel.findOne({ _id: rId, tenantId: tId });
-    if (!reading) {
-      throw new NotFoundError('Meter reading not found.', ErrorCodes.METER_READING_NOT_FOUND);
-    }
+    // Concurrency guard: Atomically lock meter reading against duplicate conversion
+    const reading = await MeterReadingModel.findOneAndUpdate(
+      {
+        _id: rId,
+        tenantId: tId,
+        status: { $ne: MeterReadingStatus.INVOICED },
+        invoiceId: { $exists: false }
+      },
+      {
+        $set: { status: MeterReadingStatus.INVOICED }
+      },
+      { new: true }
+    );
 
-    if (reading.status === MeterReadingStatus.INVOICED || reading.invoiceId) {
+    if (!reading) {
       throw new ValidationError(
         'This meter reading has already been converted into an invoice.',
         ErrorCodes.METER_READING_ALREADY_INVOICED
@@ -174,33 +183,43 @@ export class MeterReadingService {
     const dueDate = new Date();
     dueDate.setDate(dueDate.getDate() + 7); // Default 7 day payment term
 
-    const invoice = await InvoiceService.createInvoice(tId, {
-      customerId: reading.customerId,
-      issueDate: new Date(),
-      dueDate,
-      lineItems: [
-        {
-          description: invoiceDescription,
-          type: InvoiceLineItemType.CUSTOM_CHARGE,
-          quantity: 1,
-          unitPrice: reading.totalAmountPaise,
-          totalPrice: reading.totalAmountPaise,
-          currency: reading.currency
-        }
-      ],
-      subtotal: reading.totalAmountPaise,
-      totalAmount: reading.totalAmountPaise,
-      currency: reading.currency,
-      createdBy: userId
-    });
+    let invoice;
+    try {
+      invoice = await InvoiceService.createInvoice(tId, {
+        customerId: reading.customerId,
+        issueDate: new Date(),
+        dueDate,
+        idempotencyKey: `meter_inv_${reading._id}`,
+        lineItems: [
+          {
+            description: invoiceDescription,
+            type: InvoiceLineItemType.CUSTOM_CHARGE,
+            quantity: 1,
+            unitPrice: reading.totalAmountPaise,
+            totalPrice: reading.totalAmountPaise,
+            currency: reading.currency
+          }
+        ],
+        subtotal: reading.totalAmountPaise,
+        totalAmount: reading.totalAmountPaise,
+        currency: reading.currency,
+        createdBy: userId
+      });
 
-    reading.status = MeterReadingStatus.INVOICED;
-    reading.invoiceId = invoice._id;
-    if (!reading.confirmedAt) {
-      reading.confirmedBy = userId;
-      reading.confirmedAt = new Date();
+      reading.invoiceId = invoice._id;
+      if (!reading.confirmedAt) {
+        reading.confirmedBy = userId;
+        reading.confirmedAt = new Date();
+      }
+      await reading.save();
+    } catch (err) {
+      // Rollback status if invoice creation failed
+      await MeterReadingModel.updateOne(
+        { _id: rId },
+        { $set: { status: MeterReadingStatus.CONFIRMED }, $unset: { invoiceId: 1 } }
+      );
+      throw err;
     }
-    await reading.save();
 
     await AuditService.log({
       actorId: userId,
@@ -282,3 +301,4 @@ export class MeterReadingService {
     return reading;
   }
 }
+

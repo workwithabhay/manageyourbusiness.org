@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { PaymentModel, IPayment, IPaymentInvoiceAllocation } from './payment.model';
 import { PaymentReceiptModel, IPaymentReceipt } from './paymentReceipt.model';
 import { PaymentCounterModel } from './paymentCounter.model';
+import { WebhookEventModel } from './webhookEvent.model';
 import { InvoiceModel } from '../invoices/invoice.model';
 import { TenantModel } from '../tenants/tenant.model';
 import { CustomerModel } from '../customers/customer.model';
@@ -58,6 +59,7 @@ export interface IVerifyGatewayPaymentInput {
 export interface IProcessRefundInput {
   amount: number; // Integer paise
   reason: string;
+  idempotencyKey?: string;
 }
 
 export interface IListPaymentsQuery {
@@ -234,32 +236,52 @@ export class PaymentService {
 
       for (const alloc of input.allocations) {
         const invId = new Types.ObjectId(alloc.invoiceId.toString());
-        const invoice = await InvoiceModel.findOne({ _id: invId, tenantId: tId, customerId: cId });
+        // Atomic conditional allocation ensuring outstandingBalance >= alloc.amount
+        const invoice = await InvoiceModel.findOneAndUpdate(
+          {
+            _id: invId,
+            tenantId: tId,
+            customerId: cId,
+            status: { $ne: InvoiceStatus.VOID },
+            outstandingBalance: { $gte: alloc.amount }
+          },
+          {
+            $inc: { paidAmount: alloc.amount, outstandingBalance: -alloc.amount },
+            $set: { lastPaymentDate: paymentDate }
+          },
+          { new: true }
+        );
+
         if (!invoice) {
-          throw new NotFoundError(
-            `Invoice ${alloc.invoiceId} not found for this customer.`,
-            ErrorCodes.INVOICE_NOT_FOUND
-          );
-        }
-
-        if (invoice.status === InvoiceStatus.VOID) {
-          throw new ValidationError(
-            `Invoice ${invoice.invoiceNumber} is voided and cannot accept payment.`,
-            ErrorCodes.VALIDATION_ERROR
-          );
-        }
-
-        if (alloc.amount > invoice.outstandingBalance) {
+          const existingInv = await InvoiceModel.findOne({ _id: invId, tenantId: tId, customerId: cId });
+          if (!existingInv) {
+            throw new NotFoundError(
+              `Invoice ${alloc.invoiceId} not found for this customer.`,
+              ErrorCodes.INVOICE_NOT_FOUND
+            );
+          }
+          if (existingInv.status === InvoiceStatus.VOID) {
+            throw new ValidationError(
+              `Invoice ${existingInv.invoiceNumber} is voided and cannot accept payment.`,
+              ErrorCodes.VALIDATION_ERROR
+            );
+          }
           throw new AppError(
             400,
-            `Allocation amount (${alloc.amount}) exceeds invoice ${invoice.invoiceNumber} outstanding balance (${invoice.outstandingBalance}).`,
+            `Allocation amount (${alloc.amount}) exceeds invoice ${existingInv.invoiceNumber} outstanding balance (${existingInv.outstandingBalance}).`,
             ErrorCodes.PAYMENT_ALLOCATION_EXCEEDS_INVOICE
           );
         }
 
-        invoice.paidAmount = (invoice.paidAmount || 0) + alloc.amount;
-        invoice.lastPaymentDate = paymentDate;
-        await invoice.save();
+        // Reconcile status based on remaining outstanding balance
+        if (invoice.outstandingBalance === 0) {
+          invoice.status = InvoiceStatus.PAID;
+          if (!invoice.paidAt) invoice.paidAt = new Date();
+          await invoice.save();
+        } else {
+          invoice.status = InvoiceStatus.PARTIALLY_PAID;
+          await invoice.save();
+        }
 
         finalAllocations.push({
           invoiceId: invoice._id,
@@ -284,28 +306,50 @@ export class PaymentService {
         outstandingBalance: { $gt: 0 }
       }).sort({ dueDate: 1, createdAt: 1 });
 
-      for (const invoice of unpaidInvoices) {
+      for (const unpaidInv of unpaidInvoices) {
         if (remainingToAllocate <= 0) break;
-        const allocAmount = Math.min(remainingToAllocate, invoice.outstandingBalance);
-        if (allocAmount > 0) {
-          invoice.paidAmount = (invoice.paidAmount || 0) + allocAmount;
-          invoice.lastPaymentDate = paymentDate;
-          await invoice.save();
+        const targetAlloc = Math.min(remainingToAllocate, unpaidInv.outstandingBalance);
+        if (targetAlloc > 0) {
+          const invoice = await InvoiceModel.findOneAndUpdate(
+            {
+              _id: unpaidInv._id,
+              tenantId: tId,
+              customerId: cId,
+              status: { $ne: InvoiceStatus.VOID },
+              outstandingBalance: { $gte: targetAlloc }
+            },
+            {
+              $inc: { paidAmount: targetAlloc, outstandingBalance: -targetAlloc },
+              $set: { lastPaymentDate: paymentDate }
+            },
+            { new: true }
+          );
 
-          finalAllocations.push({
-            invoiceId: invoice._id,
-            invoiceNumber: invoice.invoiceNumber,
-            amount: allocAmount
-          });
+          if (invoice) {
+            if (invoice.outstandingBalance === 0) {
+              invoice.status = InvoiceStatus.PAID;
+              if (!invoice.paidAt) invoice.paidAt = new Date();
+              await invoice.save();
+            } else {
+              invoice.status = InvoiceStatus.PARTIALLY_PAID;
+              await invoice.save();
+            }
 
-          receiptAllocations.push({
-            invoiceId: invoice._id,
-            invoiceNumber: invoice.invoiceNumber,
-            allocatedAmount: allocAmount,
-            remainingInvoiceBalance: invoice.outstandingBalance
-          });
+            finalAllocations.push({
+              invoiceId: invoice._id,
+              invoiceNumber: invoice.invoiceNumber,
+              amount: targetAlloc
+            });
 
-          remainingToAllocate -= allocAmount;
+            receiptAllocations.push({
+              invoiceId: invoice._id,
+              invoiceNumber: invoice.invoiceNumber,
+              allocatedAmount: targetAlloc,
+              remainingInvoiceBalance: invoice.outstandingBalance
+            });
+
+            remainingToAllocate -= targetAlloc;
+          }
         }
       }
     }
@@ -579,6 +623,29 @@ export class PaymentService {
     const body = JSON.parse(bodyString);
     const parsedEvent = gateway.parseWebhookPayload(body);
 
+    const eventId =
+      body?.event_id ||
+      body?.id ||
+      body?.payload?.payment?.entity?.id ||
+      (parsedEvent.orderId ? `${parsedEvent.orderId}_${parsedEvent.event}` : signature.slice(0, 32));
+
+    try {
+      await WebhookEventModel.create({
+        provider: providerName,
+        eventId,
+        eventType: parsedEvent.event,
+        paymentId: parsedEvent.paymentId,
+        orderId: parsedEvent.orderId,
+        status: 'PROCESSED',
+        payload: body
+      });
+    } catch (err: any) {
+      if (err.code === 11000) {
+        return { received: true, status: 'already_processed' };
+      }
+      throw err;
+    }
+
     if (!parsedEvent.orderId && !parsedEvent.paymentId) {
       return { received: true, status: 'ignored_no_identifiers' };
     }
@@ -596,8 +663,34 @@ export class PaymentService {
       return { received: true, status: 'payment_not_found_ignored' };
     }
 
-    if (payment.status === PaymentStatus.SUCCESS) {
+    // Protect against out-of-order events regressing terminal or success states
+    if (
+      [
+        PaymentStatus.SUCCESS,
+        PaymentStatus.PARTIALLY_REFUNDED,
+        PaymentStatus.REFUNDED
+      ].includes(payment.status)
+    ) {
+      if (parsedEvent.status === PaymentStatus.FAILED) {
+        return { received: true, status: 'ignored_already_successful' };
+      }
       return { received: true, status: 'already_processed' };
+    }
+
+    // Cross-check gateway payment amount & currency
+    if (parsedEvent.amount !== undefined && parsedEvent.amount !== payment.totalAmount) {
+      throw new AppError(
+        400,
+        `Gateway webhook amount (${parsedEvent.amount}) does not match internal order amount (${payment.totalAmount}).`,
+        ErrorCodes.PAYMENT_AMOUNT_INVALID
+      );
+    }
+    if (parsedEvent.currency && parsedEvent.currency !== payment.currency) {
+      throw new AppError(
+        400,
+        `Gateway webhook currency (${parsedEvent.currency}) does not match internal order currency (${payment.currency}).`,
+        ErrorCodes.VALIDATION_ERROR
+      );
     }
 
     if (parsedEvent.status === PaymentStatus.SUCCESS) {
@@ -653,17 +746,35 @@ export class PaymentService {
 
     if (payment.invoiceAllocations && payment.invoiceAllocations.length > 0) {
       for (const alloc of payment.invoiceAllocations) {
-        const inv = await InvoiceModel.findOne({ _id: alloc.invoiceId, tenantId: tId, customerId: cId });
-        if (inv && inv.status !== InvoiceStatus.VOID) {
-          const allocAmount = Math.min(alloc.amount, inv.outstandingBalance);
-          inv.paidAmount = (inv.paidAmount || 0) + allocAmount;
-          inv.lastPaymentDate = new Date();
-          await inv.save();
+        const inv = await InvoiceModel.findOneAndUpdate(
+          {
+            _id: alloc.invoiceId,
+            tenantId: tId,
+            customerId: cId,
+            status: { $ne: InvoiceStatus.VOID },
+            outstandingBalance: { $gte: alloc.amount }
+          },
+          {
+            $inc: { paidAmount: alloc.amount, outstandingBalance: -alloc.amount },
+            $set: { lastPaymentDate: new Date() }
+          },
+          { new: true }
+        );
+
+        if (inv) {
+          if (inv.outstandingBalance === 0) {
+            inv.status = InvoiceStatus.PAID;
+            if (!inv.paidAt) inv.paidAt = new Date();
+            await inv.save();
+          } else {
+            inv.status = InvoiceStatus.PARTIALLY_PAID;
+            await inv.save();
+          }
 
           receiptAllocations.push({
             invoiceId: inv._id,
             invoiceNumber: inv.invoiceNumber,
-            allocatedAmount: allocAmount,
+            allocatedAmount: alloc.amount,
             remainingInvoiceBalance: inv.outstandingBalance
           });
         }
@@ -679,28 +790,50 @@ export class PaymentService {
       }).sort({ dueDate: 1, createdAt: 1 });
 
       const finalAllocations: IPaymentInvoiceAllocation[] = [];
-      for (const invoice of unpaidInvoices) {
+      for (const unpaidInv of unpaidInvoices) {
         if (remainingToAllocate <= 0) break;
-        const allocAmount = Math.min(remainingToAllocate, invoice.outstandingBalance);
-        if (allocAmount > 0) {
-          invoice.paidAmount = (invoice.paidAmount || 0) + allocAmount;
-          invoice.lastPaymentDate = new Date();
-          await invoice.save();
+        const targetAlloc = Math.min(remainingToAllocate, unpaidInv.outstandingBalance);
+        if (targetAlloc > 0) {
+          const inv = await InvoiceModel.findOneAndUpdate(
+            {
+              _id: unpaidInv._id,
+              tenantId: tId,
+              customerId: cId,
+              status: { $ne: InvoiceStatus.VOID },
+              outstandingBalance: { $gte: targetAlloc }
+            },
+            {
+              $inc: { paidAmount: targetAlloc, outstandingBalance: -targetAlloc },
+              $set: { lastPaymentDate: new Date() }
+            },
+            { new: true }
+          );
 
-          finalAllocations.push({
-            invoiceId: invoice._id,
-            invoiceNumber: invoice.invoiceNumber,
-            amount: allocAmount
-          });
+          if (inv) {
+            if (inv.outstandingBalance === 0) {
+              inv.status = InvoiceStatus.PAID;
+              if (!inv.paidAt) inv.paidAt = new Date();
+              await inv.save();
+            } else {
+              inv.status = InvoiceStatus.PARTIALLY_PAID;
+              await inv.save();
+            }
 
-          receiptAllocations.push({
-            invoiceId: invoice._id,
-            invoiceNumber: invoice.invoiceNumber,
-            allocatedAmount: allocAmount,
-            remainingInvoiceBalance: invoice.outstandingBalance
-          });
+            finalAllocations.push({
+              invoiceId: inv._id,
+              invoiceNumber: inv.invoiceNumber,
+              amount: targetAlloc
+            });
 
-          remainingToAllocate -= allocAmount;
+            receiptAllocations.push({
+              invoiceId: inv._id,
+              invoiceNumber: inv.invoiceNumber,
+              allocatedAmount: targetAlloc,
+              remainingInvoiceBalance: inv.outstandingBalance
+            });
+
+            remainingToAllocate -= targetAlloc;
+          }
         }
       }
       payment.invoiceAllocations = finalAllocations;
@@ -795,6 +928,15 @@ export class PaymentService {
       throw new NotFoundError('Payment not found.', ErrorCodes.PAYMENT_NOT_FOUND);
     }
 
+    if (input.idempotencyKey) {
+      const existingRefund = payment.refunds.find(
+        (r: any) => r.refundId === input.idempotencyKey || r.reason?.includes(input.idempotencyKey!)
+      );
+      if (existingRefund) {
+        return payment;
+      }
+    }
+
     if (
       payment.status !== PaymentStatus.SUCCESS &&
       payment.status !== PaymentStatus.PARTIALLY_REFUNDED
@@ -812,37 +954,67 @@ export class PaymentService {
       );
     }
 
-    const availableRefundable = payment.totalAmount - (payment.refundedAmount || 0);
-    if (input.amount > availableRefundable) {
+    // Atomic conditional check to prevent concurrent over-refund race conditions
+    const updatedPayment = await PaymentModel.findOneAndUpdate(
+      {
+        _id: pId,
+        tenantId: tId,
+        status: { $in: [PaymentStatus.SUCCESS, PaymentStatus.PARTIALLY_REFUNDED] },
+        $expr: { $lte: [{ $add: ['$refundedAmount', input.amount] }, '$totalAmount'] }
+      },
+      {
+        $inc: { refundedAmount: input.amount }
+      },
+      { new: true }
+    );
+
+    if (!updatedPayment) {
+      const currentPay = await PaymentModel.findOne({ _id: pId, tenantId: tId });
+      if (!currentPay) {
+        throw new NotFoundError('Payment not found.', ErrorCodes.PAYMENT_NOT_FOUND);
+      }
+      if (![PaymentStatus.SUCCESS, PaymentStatus.PARTIALLY_REFUNDED].includes(currentPay.status)) {
+        throw new ValidationError(
+          `Cannot refund payment in ${currentPay.status} status.`,
+          ErrorCodes.PAYMENT_ALREADY_REFUNDED
+        );
+      }
       throw new AppError(
         400,
-        `Refund amount (${input.amount}) exceeds remaining refundable amount (${availableRefundable}).`,
+        `Refund amount (${input.amount}) exceeds remaining refundable amount (${currentPay.totalAmount - (currentPay.refundedAmount || 0)}).`,
         ErrorCodes.PAYMENT_REFUND_EXCEEDS_PAID
       );
     }
 
     // Reverse allocation on invoices in reverse order
     let amountToReverse = input.amount;
-    const allocations = [...(payment.invoiceAllocations || [])].reverse();
+    const allocations = [...(updatedPayment.invoiceAllocations || [])].reverse();
 
     for (const alloc of allocations) {
       if (amountToReverse <= 0) break;
-      const invoice = await InvoiceModel.findOne({
-        _id: alloc.invoiceId,
-        tenantId: tId
-      });
+      const reversePart = Math.min(amountToReverse, alloc.amount);
+      const invoice = await InvoiceModel.findOneAndUpdate(
+        { _id: alloc.invoiceId, tenantId: tId },
+        {
+          $inc: { paidAmount: -reversePart, outstandingBalance: reversePart }
+        },
+        { new: true }
+      );
 
       if (invoice) {
-        const reversePart = Math.min(amountToReverse, alloc.amount);
-        invoice.paidAmount = Math.max(0, (invoice.paidAmount || 0) - reversePart);
-        // Pre-save recalculates outstanding balance and transitions status
+        if (invoice.paidAmount === 0) {
+          invoice.status = InvoiceStatus.ISSUED;
+          invoice.paidAt = undefined;
+        } else {
+          invoice.status = InvoiceStatus.PARTIALLY_PAID;
+        }
         await invoice.save();
         amountToReverse -= reversePart;
       }
     }
 
     const refundEntry = {
-      refundId: `ref_${crypto.randomBytes(6).toString('hex')}`,
+      refundId: input.idempotencyKey || `ref_${crypto.randomBytes(6).toString('hex')}`,
       amount: input.amount,
       reason: input.reason,
       status: 'SUCCESS',
@@ -850,15 +1022,14 @@ export class PaymentService {
       processedBy: userId
     };
 
-    payment.refunds.push(refundEntry);
-    payment.refundedAmount = (payment.refundedAmount || 0) + input.amount;
+    updatedPayment.refunds.push(refundEntry);
 
-    if (payment.refundedAmount >= payment.totalAmount) {
-      payment.status = PaymentStatus.REFUNDED;
+    if (updatedPayment.refundedAmount >= updatedPayment.totalAmount) {
+      updatedPayment.status = PaymentStatus.REFUNDED;
       // Fully refunded: cancel receipt if exists
-      if (payment.receiptId) {
+      if (updatedPayment.receiptId) {
         await PaymentReceiptModel.updateOne(
-          { _id: payment.receiptId, tenantId: tId },
+          { _id: updatedPayment.receiptId, tenantId: tId },
           {
             $set: {
               status: PaymentReceiptStatus.CANCELLED,
@@ -870,10 +1041,10 @@ export class PaymentService {
         );
       }
     } else {
-      payment.status = PaymentStatus.PARTIALLY_REFUNDED;
+      updatedPayment.status = PaymentStatus.PARTIALLY_REFUNDED;
     }
 
-    await payment.save();
+    await updatedPayment.save();
 
     await AuditService.log({
       actorId: userId === 'SYSTEM' ? undefined : userId,
@@ -881,17 +1052,17 @@ export class PaymentService {
       tenantId: tId,
       action: 'PAYMENT_REFUNDED',
       resourceType: 'Payment',
-      resourceId: payment._id.toString(),
+      resourceId: updatedPayment._id.toString(),
       metadata: {
         refundId: refundEntry.refundId,
         amount: input.amount,
         reason: input.reason,
-        refundedAmount: payment.refundedAmount,
-        status: payment.status
+        refundedAmount: updatedPayment.refundedAmount,
+        status: updatedPayment.status
       }
     });
 
-    return payment;
+    return updatedPayment;
   }
 
   /**
@@ -1189,3 +1360,4 @@ export class PaymentService {
     }
   }
 }
+

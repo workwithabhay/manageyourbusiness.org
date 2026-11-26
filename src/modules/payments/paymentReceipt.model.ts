@@ -151,3 +151,4 @@ paymentReceiptSchema.index({ tenantId: 1, receiptNumber: 1 }, { unique: true });
 paymentReceiptSchema.index({ tenantId: 1, customerId: 1, issuedAt: -1 });
 
 export const PaymentReceiptModel = model<IPaymentReceipt>('PaymentReceipt', paymentReceiptSchema);
+

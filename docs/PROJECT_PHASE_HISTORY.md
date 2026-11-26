@@ -112,19 +112,22 @@ The project is structured into 7 distinct commercial-grade phases:
 ## Phase 6: Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation
 - **Status**: `COMPLETED — AUDITED & VERIFIED`
 - **Completed On**: 2026-11-26
+- **Final Audit Report**: `docs/PHASE_6_FINAL_AUDIT.md` (Verdict: `ALL AUDIT CHECKS PASS — PHASE 6 ACCEPTED`)
 - **Completion Report**: `docs/PHASE_6_COMPLETION_REPORT.md`
-- **Verification**: 19 automated tests passed across 4 test suites; 256/256 cumulative tests passing (100% across 35 test files).
-- **Key Modules Delivered**:
+- **Verification**: 33 automated tests passed across 5 test suites (including 14 dedicated financial/security/concurrency audit tests); 270/270 cumulative tests passing (100% across 36 test files).
+- **Key Modules Delivered & Audit Hardening**:
   - Financial ledger storing and computing all monetary quantities in integer minor units (paise for INR).
-  - Invoice status reconciliation state machine (`ISSUED`, `PARTIALLY_PAID`, `PAID`, `OVERDUE`, `VOID`) via pre-save Mongoose hook.
+  - Invoice status reconciliation state machine (`ISSUED`, `PARTIALLY_PAID`, `PAID`, `OVERDUE`, `VOID`) via document pre-save hook and query middleware `pre(['updateOne', 'findOneAndUpdate'])` preventing query-level bypass.
+  - Concurrency-safe atomic conditional allocations (`outstandingBalance: { $gte: alloc.amount }`) eliminating over-allocation race conditions under simultaneous payments.
   - Concurrency-safe atomic sequential numbering for payments (`PAY-YYYY-XXXXXX`) and receipts (`REC-YYYY-XXXXXX`) via `PaymentCounterModel`.
   - Immutable payment receipts (`PaymentReceiptModel`) snapshotting business profile, customer identity, payment details, and invoice allocations.
   - Reversible payment refund processing restoring invoice outstanding balances, transitioning statuses, and cancelling receipts upon full refund.
-  - Payment gateway abstraction (`IPaymentGatewayProvider`) with `RazorpayProvider` and `MockGatewayProvider`.
+  - Payment gateway abstraction (`IPaymentGatewayProvider`) with `RazorpayProvider` and `MockGatewayProvider`, complete with production-mode safeguard blocking mock gateway instantiation.
   - Cryptographic timing-safe payment signature verification using `crypto.timingSafeEqual` with buffer length check.
-  - Raw request buffer (`req.rawBody`) HMAC-SHA256 webhook signature verification with idempotent delivery handling.
-  - Multi-instance distributed customer payment reminder job (`CustomerPaymentReminderJob`) claiming milestones (`3_DAY_BEFORE`, `1_DAY_BEFORE`, `DUE_DATE`, `1_DAY_OVERDUE`, `2_DAY_OVERDUE`, `3_DAY_OVERDUE`, `7_DAY_DEFAULTER`) via `CustomerPaymentReminderClaimModel` compound unique constraints.
-  - Customer defaulter automation (`CustomerModel.isDefaulter`) tracking an auditable `defaulterHistory` array and auto-clearing upon debt settlement.
-  - Sub-meter electricity billing module (`MeterReadingModel`), consumption unit math, paise charge calculation, and conversion into official invoices (`generateInvoiceForReading`).
+  - Raw request buffer (`req.rawBody`) HMAC-SHA256 webhook signature verification with `WebhookEventModel` deduplication and out-of-order `payment.failed` event rejection (`ignored_already_successful`).
+  - Multi-instance distributed customer payment reminder job (`CustomerPaymentReminderJob`) claiming milestones (`3_DAY_BEFORE`, `1_DAY_BEFORE`, `DUE_DATE`, `1_DAY_OVERDUE`, `2_DAY_OVERDUE`, `3_DAY_OVERDUE`, `7_DAY_DEFAULTER`) via `CustomerPaymentReminderClaimModel` compound unique constraints, complete with pre-dispatch balance checks and crashed-worker recovery for claims stuck $> 10$ minutes.
+  - Customer defaulter automation (`CustomerModel.isDefaulter`) tracking an auditable `defaulterHistory` array and auto-clearing only upon full resolution of all overdue tenant debts.
+  - Sub-meter electricity billing module (`MeterReadingModel`), consumption unit math, paise charge calculation, and concurrency-safe conversion into official invoices (`generateInvoiceForReading`) with deterministic idempotency keys.
+  - Customer IDOR access control enforcing that authenticated customers can only access their own payments and receipts.
   - Financial analytics endpoint (`GET /api/v1/payments/analytics`) aggregating total collections, refunds, net revenue, payment method breakdowns, outstanding debts, and defaulter metrics.
   - Full RBAC integration aligned with Phase 1–5 roles (`OWNER`, `ADMIN`, `MANAGER`, `RECEPTIONIST`, `ACCOUNTANT`, `CUSTOMER`).

@@ -123,3 +123,4 @@ meterReadingSchema.index({ tenantId: 1, customerId: 1, readingDate: -1 });
 meterReadingSchema.index({ tenantId: 1, status: 1 });
 
 export const MeterReadingModel = model<IMeterReading>('MeterReading', meterReadingSchema);
+

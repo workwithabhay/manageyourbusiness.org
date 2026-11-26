@@ -84,7 +84,7 @@ export class CustomerPaymentReminderJob {
           continue;
         }
 
-        // Multi-instance atomic claim check
+        // Multi-instance atomic claim check with crashed worker recovery
         let claim;
         try {
           claim = await CustomerPaymentReminderClaimModel.create({
@@ -98,10 +98,48 @@ export class CustomerPaymentReminderJob {
           });
         } catch (err: any) {
           if (err.code === 11000) {
-            // Already claimed and processed
+            // Recover from crashed worker: if claim is CLAIMED and was created > 10m ago, reclaim it
+            const existingClaim = await CustomerPaymentReminderClaimModel.findOne({
+              tenantId: invoice.tenantId,
+              invoiceId: invoice._id,
+              milestone
+            });
+
+            const claimTime =
+              existingClaim?.claimedAt?.getTime() ||
+              (existingClaim as any)?.createdAt?.getTime() ||
+              0;
+
+            if (
+              existingClaim &&
+              existingClaim.status === 'CLAIMED' &&
+              claimTime > 0 &&
+              Date.now() - claimTime > 10 * 60 * 1000
+            ) {
+              existingClaim.claimedAt = new Date();
+              await existingClaim.save();
+              claim = existingClaim;
+            } else {
+              continue;
+            }
+          } else {
+            logger.error({ err, invoiceId: invoice._id, milestone }, 'Failed to record atomic reminder claim');
             continue;
           }
-          logger.error({ err, invoiceId: invoice._id, milestone }, 'Failed to record atomic reminder claim');
+        }
+
+        // Pre-dispatch check: ensure invoice was not settled or voided concurrently
+        const freshInvoice = await InvoiceModel.findById(invoice._id);
+        if (
+          !freshInvoice ||
+          freshInvoice.status === InvoiceStatus.PAID ||
+          freshInvoice.status === InvoiceStatus.VOID ||
+          freshInvoice.outstandingBalance <= 0
+        ) {
+          claim.status = 'SENT';
+          claim.sentAt = new Date();
+          claim.error = 'Skipped: invoice settled or voided prior to dispatch';
+          await claim.save();
           continue;
         }
 
@@ -176,3 +214,4 @@ export class CustomerPaymentReminderJob {
     return { processedCount, sentCount, defaultersMarked, lockAcquired: true };
   }
 }
+

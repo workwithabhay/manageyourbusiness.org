@@ -11,7 +11,7 @@ Production-grade, secure, multi-tenant backend foundation for membership and bus
 | 3 | Memberships, Plans, Custom Charges, Billing Cycles and Invoice Engine | COMPLETED — AUDITED & VERIFIED | Configurable plans, custom charges, authoritative pricing, recurring billing engine, anchored calendar arithmetic, immutable invoice engine | 59/59 tests passing (133/133 cumulative 100%) | 2026-11-25 |
 | 4 | QR Attendance, Location Verification, Check-in/Check-out and Attendance Logs | COMPLETED — AUDITED & VERIFIED | 32-byte hashed QR tokens, Haversine geofence verification, check-in/out state machine, live attendance & customer history | 51/51 tests passing (184/184 cumulative 100%) | 2026-11-26 |
 | 5 | Reviews, Feedback Collection, Review QR and Google Business Integration | COMPLETED — AUDITED & VERIFIED | Hashed Review QRs, token rotation, strict anti-review gating Google integration, service recovery workflow, aggregation analytics | 53/53 tests passing (237/237 cumulative 100%) | 2026-11-26 |
-| 6 | Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation | COMPLETED — AUDITED & VERIFIED | Integer paise financial ledger, invoice settlement, Razorpay & mock gateway, sequential receipts (REC-YYYY-XXXXXX), raw HMAC webhooks, distributed reminders & defaulter tracking, electricity utility billing | 19/19 tests passing (256/256 cumulative 100%) | 2026-11-26 |
+| 6 | Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation | COMPLETED — AUDITED & VERIFIED | Integer paise financial ledger, invoice settlement, Razorpay & mock gateway, sequential receipts (REC-YYYY-XXXXXX), raw HMAC webhooks, distributed reminders & defaulter tracking, electricity utility billing | 33/33 tests passing (270/270 cumulative 100%) | 2026-11-26 |
 | 7 | Super Admin, Analytics, Reporting, Security Hardening and Production Readiness | NOT STARTED | Not started | Not started | — |
 
 ---
@@ -109,6 +109,8 @@ npm run dev
 
 Comprehensive architectural and implementation guides are available in the [`docs/`](file:///Users/abhhiolics/Desktop/mbackend/docs) directory:
 
+- [Phase 6 Final Audit Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_6_FINAL_AUDIT.md)
+- [Phase 6 Completion Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_6_COMPLETION_REPORT.md)
 - [Phase 5 Final Audit Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_5_FINAL_AUDIT.md)
 - [Phase 5 Completion Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_5_COMPLETION_REPORT.md)
 - [Phase 4 Final Audit Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_4_FINAL_AUDIT.md)

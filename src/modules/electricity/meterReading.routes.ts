@@ -69,3 +69,4 @@ meterReadingRoutes.post(
   requireRoles(TenantRole.OWNER, TenantRole.ADMIN, TenantRole.ACCOUNTANT),
   MeterReadingController.generateInvoice
 );
+

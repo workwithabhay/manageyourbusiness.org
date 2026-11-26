@@ -188,3 +188,4 @@ paymentSchema.index(
 );
 
 export const PaymentModel = model<IPayment>('Payment', paymentSchema);
+

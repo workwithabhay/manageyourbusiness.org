@@ -75,3 +75,4 @@ export const CustomerPaymentReminderClaimModel = model<ICustomerPaymentReminderC
   'CustomerPaymentReminderClaim',
   customerPaymentReminderClaimSchema
 );
+

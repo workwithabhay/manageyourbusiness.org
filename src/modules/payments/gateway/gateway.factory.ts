@@ -2,6 +2,9 @@ import { PaymentGatewayProviderName } from '../../../shared/enums/payment.enum';
 import { IPaymentGatewayProvider } from './paymentGateway.interface';
 import { RazorpayProvider } from './razorpay.provider';
 import { MockGatewayProvider } from './mockGateway.provider';
+import { env } from '../../../config/env';
+import { AppError } from '../../../shared/errors/appError';
+import { ErrorCodes } from '../../../shared/errors/errorCodes';
 
 export class PaymentGatewayFactory {
   private static instances: Map<PaymentGatewayProviderName, IPaymentGatewayProvider> = new Map();
@@ -11,6 +14,13 @@ export class PaymentGatewayFactory {
 
     if (!this.instances.has(providerName)) {
       if (providerName === PaymentGatewayProviderName.MOCK) {
+        if (env.NODE_ENV === 'production') {
+          throw new AppError(
+            400,
+            'Mock payment gateway cannot be utilized in production environment.',
+            ErrorCodes.PAYMENT_GATEWAY_ERROR
+          );
+        }
         this.instances.set(providerName, new MockGatewayProvider());
       } else {
         this.instances.set(providerName, new RazorpayProvider());
@@ -28,3 +38,4 @@ export class PaymentGatewayFactory {
     this.instances.clear();
   }
 }
+

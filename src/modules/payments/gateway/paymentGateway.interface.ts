@@ -46,3 +46,4 @@ export interface IPaymentGatewayProvider {
   verifyWebhookSignature(input: IVerifyWebhookSignatureInput): boolean;
   parseWebhookPayload(body: any): IParsedWebhookEvent;
 }
+

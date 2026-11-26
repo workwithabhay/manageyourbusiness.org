@@ -241,6 +241,30 @@ invoiceSchema.pre('save', function () {
         }
       } else if (this.paidAmount > 0 && this.paidAmount < this.totalAmount) {
         this.status = InvoiceStatus.PARTIALLY_PAID;
+        this.paidAt = undefined;
+      } else if (this.paidAmount === 0) {
+        this.status = InvoiceStatus.ISSUED;
+        this.paidAt = undefined;
+      }
+    }
+  }
+});
+
+// Query middleware to ensure direct updates cannot bypass financial reconciliation
+invoiceSchema.pre(['updateOne', 'findOneAndUpdate'], function () {
+  const update: any = this.getUpdate();
+  if (!update) return;
+
+  const setObj = update.$set || update;
+  if (setObj.paidAmount !== undefined && setObj.totalAmount !== undefined) {
+    setObj.outstandingBalance = Math.max(0, setObj.totalAmount - setObj.paidAmount);
+    if (setObj.status !== InvoiceStatus.VOID) {
+      if (setObj.totalAmount > 0 && setObj.paidAmount >= setObj.totalAmount) {
+        setObj.status = InvoiceStatus.PAID;
+      } else if (setObj.paidAmount > 0 && setObj.paidAmount < setObj.totalAmount) {
+        setObj.status = InvoiceStatus.PARTIALLY_PAID;
+      } else if (setObj.paidAmount === 0) {
+        setObj.status = InvoiceStatus.ISSUED;
       }
     }
   }

@@ -456,3 +456,4 @@ describe('Integration: Payment & Meter Reading Lifecycle', () => {
     expect(res.body.data.defaulterCount).toBeDefined();
   });
 });
+

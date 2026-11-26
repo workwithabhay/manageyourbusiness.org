@@ -2,6 +2,10 @@ import { Request, Response, NextFunction } from 'express';
 import { PaymentService } from './payment.service';
 import { CustomerPaymentReminderJob } from '../../jobs/customerPaymentReminder.job';
 import { ResponseUtil } from '../../shared/utils/response';
+import { CustomerModel } from '../customers/customer.model';
+import { TenantRole } from '../../shared/enums/roles.enum';
+import { ForbiddenError } from '../../shared/errors/appError';
+import { ErrorCodes } from '../../shared/errors/errorCodes';
 import {
   recordManualPaymentSchema,
   createGatewayOrderSchema,
@@ -86,6 +90,26 @@ export class PaymentController {
   public static async listPayments(req: Request, res: Response, next: NextFunction) {
     try {
       const query = listPaymentsQuerySchema.parse(req.query);
+
+      // IDOR Guard: If customer role, scope strictly to their own customerId
+      if (req.membership?.role === TenantRole.CUSTOMER) {
+        const customer = await CustomerModel.findOne({
+          userId: req.user!._id,
+          tenantId: req.tenantId!
+        });
+        if (!customer) {
+          return ResponseUtil.success(res, [], 'Payments retrieved successfully', 200, {
+            pagination: {
+              total: 0,
+              page: 1,
+              pageSize: Number(query.limit) || 20,
+              totalPages: 0
+            }
+          });
+        }
+        query.customerId = customer._id.toString();
+      }
+
       const result = await PaymentService.listPayments(req.tenantId!, query);
       return ResponseUtil.success(res, result.data, 'Payments retrieved successfully', 200, {
         pagination: {
@@ -106,6 +130,21 @@ export class PaymentController {
         req.tenantId!,
         req.params.id as string
       );
+
+      // IDOR Guard: Customers can only view their own payments
+      if (req.membership?.role === TenantRole.CUSTOMER) {
+        const customer = await CustomerModel.findOne({
+          userId: req.user!._id,
+          tenantId: req.tenantId!
+        });
+        if (!customer || payment.customerId.toString() !== customer._id.toString()) {
+          throw new ForbiddenError(
+            'Access to other customer payments is forbidden',
+            ErrorCodes.AUTH_FORBIDDEN
+          );
+        }
+      }
+
       return ResponseUtil.success(res, payment, 'Payment retrieved successfully');
     } catch (err) {
       return next(err);
@@ -118,6 +157,21 @@ export class PaymentController {
         req.tenantId!,
         req.params.id as string
       );
+
+      // IDOR Guard: Customers can only view their own receipts
+      if (req.membership?.role === TenantRole.CUSTOMER) {
+        const customer = await CustomerModel.findOne({
+          userId: req.user!._id,
+          tenantId: req.tenantId!
+        });
+        if (!customer || receipt.customerId.toString() !== customer._id.toString()) {
+          throw new ForbiddenError(
+            'Access to other customer receipts is forbidden',
+            ErrorCodes.AUTH_FORBIDDEN
+          );
+        }
+      }
+
       return ResponseUtil.success(res, receipt, 'Receipt retrieved successfully');
     } catch (err) {
       return next(err);

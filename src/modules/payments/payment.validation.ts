@@ -47,7 +47,8 @@ export const verifyGatewayPaymentSchema = z.object({
 
 export const processRefundSchema = z.object({
   amount: z.number().int().positive('Refund amount must be a positive integer in minor units (paise)'),
-  reason: z.string().min(3, 'Reason must be at least 3 characters long')
+  reason: z.string().min(3, 'Reason must be at least 3 characters long'),
+  idempotencyKey: z.string().trim().optional()
 });
 
 export const listPaymentsQuerySchema = z.object({
@@ -69,3 +70,4 @@ export const paymentAnalyticsQuerySchema = z.object({
   startDate: z.string().optional(),
   endDate: z.string().optional()
 });
+

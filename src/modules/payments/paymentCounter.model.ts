@@ -37,3 +37,4 @@ const paymentCounterSchema = new Schema<IPaymentCounter>(
 paymentCounterSchema.index({ tenantId: 1, period: 1, type: 1 }, { unique: true });
 
 export const PaymentCounterModel = model<IPaymentCounter>('PaymentCounter', paymentCounterSchema);
+
