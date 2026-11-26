@@ -59,6 +59,7 @@ export interface IAttendance extends Document {
   manualOverride?: IManualOverrideRecord;
   voidDetails?: IAttendanceVoidDetails;
   idempotencyKey?: string;
+  checkOutIdempotencyKey?: string;
   createdBy?: Types.ObjectId;
   updatedBy?: Types.ObjectId;
   createdAt: Date;
@@ -196,6 +197,10 @@ const attendanceSchema = new Schema<IAttendance>(
       type: String,
       trim: true
     },
+    checkOutIdempotencyKey: {
+      type: String,
+      trim: true
+    },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: 'User'
@@ -237,6 +242,14 @@ attendanceSchema.index(
   {
     unique: true,
     partialFilterExpression: { idempotencyKey: { $type: 'string' } }
+  }
+);
+
+attendanceSchema.index(
+  { tenantId: 1, checkOutIdempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { checkOutIdempotencyKey: { $type: 'string' } }
   }
 );
 

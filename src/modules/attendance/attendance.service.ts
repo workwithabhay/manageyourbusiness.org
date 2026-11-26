@@ -243,6 +243,13 @@ export class AttendanceService {
         .populate('customerId', 'fullName customerCode phone email');
 
       if (existingKeyRecord) {
+        const recordCustId = (existingKeyRecord.customerId as any)?._id || existingKeyRecord.customerId;
+        if (!recordCustId.equals(customer._id)) {
+          throw new ConflictError(
+            'Idempotency key was previously used with a different customer or payload.',
+            ErrorCodes.IDEMPOTENCY_CONFLICT
+          );
+        }
         return existingKeyRecord;
       }
     }
@@ -263,28 +270,7 @@ export class AttendanceService {
       throw new NotFoundError('Branch not found or inactive.', ErrorCodes.RESOURCE_NOT_FOUND);
     }
 
-    // 4. Verify Membership Eligibility
-    const tenant = await TenantModel.findById(tId);
-    const attendancePolicy = tenant?.attendancePolicy || TenantAttendancePolicy.REQUIRE_ACTIVE_MEMBERSHIP;
-    const membershipId = await this.evaluateMembershipEligibility(
-      tId,
-      customer._id,
-      branch._id,
-      attendancePolicy
-    );
-
-    // 5. Geolocation Verification
-    const geoResult = GeolocationUtil.validateGeofence(
-      branch.geofence || {},
-      {
-        latitude: input.latitude,
-        longitude: input.longitude,
-        accuracy: input.accuracy
-      },
-      true // Throw error on out-of-geofence under strict policy
-    );
-
-    // 6. Check for Open Attendance Session (Duplicate check-in prevention)
+    // 4. Check for Open Attendance Session (Duplicate check-in prevention)
     const existingOpenSession = await AttendanceModel.findOne({
       tenantId: tId,
       customerId: customer._id,
@@ -304,6 +290,27 @@ export class AttendanceService {
         ErrorCodes.ATTENDANCE_ALREADY_CHECKED_IN
       );
     }
+
+    // 5. Verify Membership Eligibility
+    const tenant = await TenantModel.findById(tId);
+    const attendancePolicy = tenant?.attendancePolicy || TenantAttendancePolicy.REQUIRE_ACTIVE_MEMBERSHIP;
+    const membershipId = await this.evaluateMembershipEligibility(
+      tId,
+      customer._id,
+      branch._id,
+      attendancePolicy
+    );
+
+    // 6. Geolocation Verification
+    const geoResult = GeolocationUtil.validateGeofence(
+      branch.geofence || {},
+      {
+        latitude: input.latitude,
+        longitude: input.longitude,
+        accuracy: input.accuracy
+      },
+      true // Throw error on out-of-geofence under strict policy
+    );
 
     // 7. Atomic Creation of Attendance Record
     const now = new Date();
@@ -369,7 +376,16 @@ export class AttendanceService {
             .populate('branchId', 'name isDefault address geofence')
             .populate('customerId', 'fullName customerCode phone email');
 
-          if (existing) return existing;
+          if (existing) {
+            const existingCustId = (existing.customerId as any)?._id || existing.customerId;
+            if (!existingCustId.equals(customer._id)) {
+              throw new ConflictError(
+                'Idempotency key was previously used with a different customer or payload.',
+                ErrorCodes.IDEMPOTENCY_CONFLICT
+              );
+            }
+            return existing;
+          }
         }
 
         throw new ConflictError(
@@ -395,7 +411,28 @@ export class AttendanceService {
     // 1. Resolve Customer
     const customer = await this.resolveCustomerForUser(tId, user, input.customerId);
 
-    // 2. Validate QR Token
+    // 2. Check Idempotency Replay on Check-out
+    if (input.idempotencyKey && input.idempotencyKey.trim()) {
+      const existingClosed = await AttendanceModel.findOne({
+        tenantId: tId,
+        checkOutIdempotencyKey: input.idempotencyKey.trim()
+      })
+        .populate('branchId', 'name isDefault address geofence')
+        .populate('customerId', 'fullName customerCode phone email');
+
+      if (existingClosed) {
+        const recordCustId = (existingClosed.customerId as any)?._id || existingClosed.customerId;
+        if (!recordCustId.equals(customer._id)) {
+          throw new ConflictError(
+            'Idempotency key was previously used with a different customer or payload.',
+            ErrorCodes.IDEMPOTENCY_CONFLICT
+          );
+        }
+        return existingClosed;
+      }
+    }
+
+    // 3. Validate QR Token
     const qr = await AttendanceQrService.verifyQrToken(input.qrToken);
 
     if (!qr.tenantId.equals(tId)) {
@@ -468,6 +505,7 @@ export class AttendanceService {
             longitude: input.longitude,
             accuracy: input.accuracy
           },
+          checkOutIdempotencyKey: input.idempotencyKey ? input.idempotencyKey.trim() : undefined,
           updatedBy: user._id
         }
       },
@@ -477,6 +515,26 @@ export class AttendanceService {
       .populate('customerId', 'fullName customerCode phone email');
 
     if (!updated) {
+      if (input.idempotencyKey && input.idempotencyKey.trim()) {
+        const existingClosed = await AttendanceModel.findOne({
+          tenantId: tId,
+          checkOutIdempotencyKey: input.idempotencyKey.trim()
+        })
+          .populate('branchId', 'name isDefault address geofence')
+          .populate('customerId', 'fullName customerCode phone email');
+
+        if (existingClosed) {
+          const recordCustId = (existingClosed.customerId as any)?._id || existingClosed.customerId;
+          if (!recordCustId.equals(customer._id)) {
+            throw new ConflictError(
+              'Idempotency key was previously used with a different customer or payload.',
+              ErrorCodes.IDEMPOTENCY_CONFLICT
+            );
+          }
+          return existingClosed;
+        }
+      }
+
       throw new ConflictError(
         'Attendance session was already checked out or closed concurrently.',
         ErrorCodes.ATTENDANCE_ALREADY_CHECKED_OUT
@@ -1107,6 +1165,12 @@ export class AttendanceService {
       resourceId: attendance._id.toString(),
       metadata: {
         previousValues,
+        newValues: {
+          checkedInAt: attendance.checkedInAt,
+          checkedOutAt: attendance.checkedOutAt,
+          durationSeconds: attendance.durationSeconds,
+          status: attendance.status
+        },
         reason: input.reason
       }
     });

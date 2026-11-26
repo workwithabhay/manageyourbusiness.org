@@ -27,6 +27,16 @@ export interface IGeofenceValidationResult {
   reason?: string;
 }
 
+/**
+ * ARCHITECTURAL NOTE ON GEOLOCATION LIMITATIONS:
+ * Geolocation data provided by client devices (browsers, mobile OS) serves as an advisory
+ * risk-mitigation signal and fraud deterrent rather than tamper-proof cryptographic proof of
+ * physical presence. Client-reported coordinates are subject to device limitations, indoor multipath
+ * attenuation, battery saving mode degradation, and user-space mock location applications.
+ * 
+ * Consequently, geofencing is used as a layered risk control combined with short-lived physical QR
+ * codes, rather than an infallible guarantee against dedicated adversaries.
+ */
 export class GeolocationUtil {
   public static readonly EARTH_RADIUS_METERS = 6371000;
   public static readonly DEFAULT_GEOFENCE_RADIUS_METERS = 150;

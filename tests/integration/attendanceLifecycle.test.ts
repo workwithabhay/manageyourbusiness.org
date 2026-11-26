@@ -224,6 +224,119 @@ describe('Integration: Attendance Lifecycle, QR Management & Staff Operations', 
       expect(res.body.message).toContain('already has an active check-in session');
     });
 
+    it('customer with open session at Branch A is blocked from check-in at Branch B (cross-branch concurrency rule)', async () => {
+      const branch2 = await BranchModel.create({
+        tenantId: context.tenant._id,
+        name: 'South Extension Branch',
+        isDefault: false,
+        status: 'ACTIVE',
+        geofence: {
+          latitude: 28.57,
+          longitude: 77.22,
+          geofenceRadiusMeters: 200,
+          maximumAllowedAccuracyMeters: 100,
+          locationVerificationEnabled: true,
+          locationPolicy: LocationPolicy.STRICT
+        }
+      });
+
+      const qr2Res = await request
+        .post('/api/v1/attendance/qr')
+        .set('Authorization', `Bearer ${context.accessToken}`)
+        .set('x-tenant-id', context.tenant._id.toString())
+        .send({ branchId: branch2._id.toString(), name: 'Branch 2 Entry' });
+      const qr2Token = qr2Res.body.data.qrToken;
+
+      const res = await request
+        .post('/api/v1/attendance/check-in')
+        .set('Authorization', `Bearer ${customerUser.accessToken}`)
+        .set('x-tenant-id', context.tenant._id.toString())
+        .send({
+          qrToken: qr2Token,
+          latitude: 28.57,
+          longitude: 77.22,
+          accuracy: 10
+        });
+
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('ATTENDANCE_ALREADY_CHECKED_IN');
+      expect(res.body.message).toContain('already has an active check-in session');
+    });
+
+    it('reusing check-in idempotencyKey with a different customer rejects with 409 conflict (payload mismatch)', async () => {
+      const otherCustomer = await TestFactory.createCustomerUser(context.tenant._id, context.branch._id, {
+        fullName: 'Payload Mismatch User',
+        email: 'payload.mismatch@gmail.com'
+      });
+
+      await CustomerMembershipModel.create({
+        tenantId: context.tenant._id,
+        customerId: otherCustomer.customer._id,
+        branchId: context.branch._id,
+        planId: activePlan._id,
+        planSnapshot: {
+          name: activePlan.name,
+          duration: activePlan.duration,
+          durationUnit: activePlan.durationUnit,
+          price: activePlan.price,
+          currency: activePlan.currency
+        },
+        membershipNumber: 'MEM-ATTEND-003',
+        category: 'GENERAL',
+        startDate: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        endDate: new Date(Date.now() + 29 * 24 * 60 * 60 * 1000),
+        basePrice: 300000,
+        currency: 'INR',
+        status: CustomerMembershipStatus.ACTIVE,
+        customCharges: [],
+        totalAmount: 300000,
+        createdBy: context.user._id,
+        updatedBy: context.user._id
+      });
+
+      const mismatchIdemKey = `MISMATCH-KEY-${Date.now()}`;
+      const res1 = await request
+        .post('/api/v1/attendance/check-in')
+        .set('Authorization', `Bearer ${otherCustomer.accessToken}`)
+        .set('x-tenant-id', context.tenant._id.toString())
+        .send({
+          qrToken: activeQrToken,
+          latitude: branchCoords.latitude,
+          longitude: branchCoords.longitude,
+          accuracy: 10,
+          idempotencyKey: mismatchIdemKey
+        });
+      expect(res1.status).toBe(201);
+
+      // Now customerUser attempts to check in with the same key
+      const res2 = await request
+        .post('/api/v1/attendance/check-in')
+        .set('Authorization', `Bearer ${customerUser.accessToken}`)
+        .set('x-tenant-id', context.tenant._id.toString())
+        .send({
+          qrToken: activeQrToken,
+          latitude: branchCoords.latitude,
+          longitude: branchCoords.longitude,
+          accuracy: 10,
+          idempotencyKey: mismatchIdemKey
+        });
+
+      expect(res2.status).toBe(409);
+      expect(res2.body.message).toContain('Idempotency key was previously used with a different customer');
+
+      // Clean up otherCustomer open session
+      await request
+        .post('/api/v1/attendance/check-out')
+        .set('Authorization', `Bearer ${otherCustomer.accessToken}`)
+        .set('x-tenant-id', context.tenant._id.toString())
+        .send({
+          qrToken: activeQrToken,
+          latitude: branchCoords.latitude,
+          longitude: branchCoords.longitude,
+          accuracy: 10
+        });
+    });
+
     it('customer can view their current open session with real-time duration', async () => {
       const res = await request
         .get('/api/v1/attendance/my-current')
@@ -238,7 +351,8 @@ describe('Integration: Attendance Lifecycle, QR Management & Staff Operations', 
       expect(res.body.data.currentDurationSeconds).toBeGreaterThanOrEqual(0);
     });
 
-    it('customer checks out successfully, computing duration in seconds and closing session', async () => {
+    it('customer checks out successfully, computing duration in seconds and closing session (with idempotencyKey)', async () => {
+      const checkoutIdemKey = `CO-IDEM-${Date.now()}`;
       const res = await request
         .post('/api/v1/attendance/check-out')
         .set('Authorization', `Bearer ${customerUser.accessToken}`)
@@ -247,7 +361,8 @@ describe('Integration: Attendance Lifecycle, QR Management & Staff Operations', 
           qrToken: activeQrToken,
           latitude: branchCoords.latitude,
           longitude: branchCoords.longitude,
-          accuracy: 10
+          accuracy: 10,
+          idempotencyKey: checkoutIdemKey
         });
 
       expect(res.status).toBe(200);
@@ -257,6 +372,23 @@ describe('Integration: Attendance Lifecycle, QR Management & Staff Operations', 
       expect(typeof res.body.data.durationSeconds).toBe('number');
       expect(res.body.data.durationSeconds).toBeGreaterThanOrEqual(0);
       expect(res.body.data.checkOutMethod).toBe(AttendanceMethod.QR);
+
+      // Replay the exact same check-out request with identical idempotencyKey
+      const replayRes = await request
+        .post('/api/v1/attendance/check-out')
+        .set('Authorization', `Bearer ${customerUser.accessToken}`)
+        .set('x-tenant-id', context.tenant._id.toString())
+        .send({
+          qrToken: activeQrToken,
+          latitude: branchCoords.latitude,
+          longitude: branchCoords.longitude,
+          accuracy: 10,
+          idempotencyKey: checkoutIdemKey
+        });
+
+      expect(replayRes.status).toBe(200);
+      expect(replayRes.body.data._id).toBe(res.body.data._id);
+      expect(replayRes.body.data.status).toBe(AttendanceStatus.COMPLETED);
     });
 
     it('checking out when no session is open returns 404 ATTENDANCE_NO_OPEN_SESSION', async () => {
