@@ -1,4 +1,5 @@
 import { Schema, model, Document, Types } from 'mongoose';
+import { LocationPolicy } from '../../shared/enums/attendance.enum';
 
 export interface IBranchAddress {
   street?: string;
@@ -8,12 +9,23 @@ export interface IBranchAddress {
   country?: string;
 }
 
+export interface IBranchGeofence {
+  latitude?: number;
+  longitude?: number;
+  geofenceRadiusMeters: number;
+  maximumAllowedAccuracyMeters: number;
+  locationVerificationEnabled: boolean;
+  allowManualOverride: boolean;
+  locationPolicy: LocationPolicy;
+}
+
 export interface IBranch extends Document {
   _id: Types.ObjectId;
   tenantId: Types.ObjectId;
   name: string;
   isDefault: boolean;
   address?: IBranchAddress;
+  geofence: IBranchGeofence;
   status: 'ACTIVE' | 'INACTIVE';
   createdAt: Date;
   updatedAt: Date;
@@ -26,6 +38,23 @@ const branchAddressSchema = new Schema<IBranchAddress>(
     state: { type: String, trim: true },
     pinCode: { type: String, trim: true },
     country: { type: String, default: 'India', trim: true }
+  },
+  { _id: false }
+);
+
+const branchGeofenceSchema = new Schema(
+  {
+    latitude: { type: Number },
+    longitude: { type: Number },
+    geofenceRadiusMeters: { type: Number, default: 150 },
+    maximumAllowedAccuracyMeters: { type: Number, default: 100 },
+    locationVerificationEnabled: { type: Boolean, default: true },
+    allowManualOverride: { type: Boolean, default: true },
+    locationPolicy: {
+      type: String,
+      enum: Object.values(LocationPolicy),
+      default: LocationPolicy.STRICT
+    }
   },
   { _id: false }
 );
@@ -51,6 +80,16 @@ const branchSchema = new Schema<IBranch>(
     },
     address: {
       type: branchAddressSchema
+    },
+    geofence: {
+      type: branchGeofenceSchema,
+      default: () => ({
+        geofenceRadiusMeters: 150,
+        maximumAllowedAccuracyMeters: 100,
+        locationVerificationEnabled: true,
+        allowManualOverride: true,
+        locationPolicy: LocationPolicy.STRICT
+      })
     },
     status: {
       type: String,

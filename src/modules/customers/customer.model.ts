@@ -37,6 +37,7 @@ export interface ICustomer extends Document {
   registrationSource: RegistrationSource;
   registrationFormId?: Types.ObjectId;
   registrationFormVersion?: number;
+  userId?: Types.ObjectId;
   registeredAt: Date;
   createdBy?: Types.ObjectId;
   updatedBy?: Types.ObjectId;
@@ -56,6 +57,11 @@ const customerSchema = new Schema<ICustomer>(
     branchId: {
       type: Schema.Types.ObjectId,
       ref: 'Branch'
+    },
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      index: true
     },
     customerCode: {
       type: String,
@@ -168,7 +174,7 @@ const customerSchema = new Schema<ICustomer>(
 customerSchema.index({ tenantId: 1, customerCode: 1 }, { unique: true });
 customerSchema.index({ tenantId: 1, createdAt: -1 });
 customerSchema.index({ tenantId: 1, status: 1, createdAt: -1 });
-customerSchema.index({ tenantId: 1, normalizedPhone: 1 });
+customerSchema.index({ tenantId: 1, normalizedPhone: 1 }, { unique: true });
 customerSchema.index({ tenantId: 1, normalizedEmail: 1 }, { sparse: true });
 customerSchema.index({ tenantId: 1, branchId: 1 });
 

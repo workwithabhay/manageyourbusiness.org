@@ -389,39 +389,107 @@ export class PublicRegistrationService {
     }
 
     // 4. Create Customer
-    const customer = await CustomerService.createCustomer(
-      tenant._id,
-      {
-        firstName,
-        lastName,
-        phone,
-        email,
-        countryCallingCode: '+91',
-        gender,
-        dateOfBirth,
-        address,
-        emergencyContact,
-        customFields,
-        branchId: payload.branchId,
-        registrationSource: RegistrationSource.PUBLIC_QR,
-        registrationFormId: form._id,
-        registrationFormVersion: versionDoc.version
-      },
-      metadata
-    );
+    let customer: ICustomer;
+    try {
+      customer = await CustomerService.createCustomer(
+        tenant._id,
+        {
+          firstName,
+          lastName,
+          phone,
+          email,
+          countryCallingCode: '+91',
+          gender,
+          dateOfBirth,
+          address,
+          emergencyContact,
+          customFields,
+          branchId: payload.branchId,
+          registrationSource: RegistrationSource.PUBLIC_QR,
+          registrationFormId: form._id,
+          registrationFormVersion: versionDoc.version
+        },
+        metadata
+      );
+    } catch (err: any) {
+      if (payload.idempotencyKey && payload.idempotencyKey.trim()) {
+        const replay = await RegistrationSubmissionModel.findOne({
+          tenantId: tenant._id,
+          idempotencyKey: payload.idempotencyKey.trim()
+        });
+        if (replay) {
+          const existingCustomer = await CustomerModel.findById(replay.customerId);
+          if (existingCustomer) {
+            const cleanPhone = existingCustomer.normalizedPhone;
+            const messageText = `Hi ${existingCustomer.firstName}, thank you for registering with ${tenant.name}! Your Customer ID is ${existingCustomer.customerCode}.`;
+            const whatsappUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(messageText)}`;
+
+            return {
+              customer: {
+                id: existingCustomer._id.toString(),
+                customerCode: existingCustomer.customerCode,
+                firstName: existingCustomer.firstName,
+                lastName: existingCustomer.lastName,
+                fullName: existingCustomer.fullName,
+                phone: existingCustomer.phone,
+                email: existingCustomer.email
+              },
+              whatsappUrl,
+              submissionId: replay._id.toString(),
+              isIdempotentReplay: true
+            };
+          }
+        }
+      }
+      throw err;
+    }
 
     // 5. Create Submission Record
-    const submission = await RegistrationSubmissionModel.create({
-      tenantId: tenant._id,
-      formId: form._id,
-      formVersion: versionDoc.version,
-      customerId: customer._id,
-      idempotencyKey: payload.idempotencyKey ? payload.idempotencyKey.trim() : undefined,
-      submissionSource: 'PUBLIC_QR',
-      ipAddress: metadata?.ipAddress,
-      userAgent: metadata?.userAgent,
-      submittedAt: new Date()
-    });
+    let submission;
+    try {
+      submission = await RegistrationSubmissionModel.create({
+        tenantId: tenant._id,
+        formId: form._id,
+        formVersion: versionDoc.version,
+        customerId: customer._id,
+        idempotencyKey: payload.idempotencyKey ? payload.idempotencyKey.trim() : undefined,
+        submissionSource: 'PUBLIC_QR',
+        ipAddress: metadata?.ipAddress,
+        userAgent: metadata?.userAgent,
+        submittedAt: new Date()
+      });
+    } catch (err: any) {
+      if (err.code === 11000 && payload.idempotencyKey) {
+        const replay = await RegistrationSubmissionModel.findOne({
+          tenantId: tenant._id,
+          idempotencyKey: payload.idempotencyKey.trim()
+        });
+        if (replay) {
+          const existingCustomer = await CustomerModel.findById(replay.customerId);
+          if (existingCustomer) {
+            const cleanPhone = existingCustomer.normalizedPhone;
+            const messageText = `Hi ${existingCustomer.firstName}, thank you for registering with ${tenant.name}! Your Customer ID is ${existingCustomer.customerCode}.`;
+            const whatsappUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(messageText)}`;
+
+            return {
+              customer: {
+                id: existingCustomer._id.toString(),
+                customerCode: existingCustomer.customerCode,
+                firstName: existingCustomer.firstName,
+                lastName: existingCustomer.lastName,
+                fullName: existingCustomer.fullName,
+                phone: existingCustomer.phone,
+                email: existingCustomer.email
+              },
+              whatsappUrl,
+              submissionId: replay._id.toString(),
+              isIdempotentReplay: true
+            };
+          }
+        }
+      }
+      throw err;
+    }
 
     // 6. Registration Confirmation Email Dispatch (Non-blocking on error)
     if (customer.email && customer.email.trim()) {

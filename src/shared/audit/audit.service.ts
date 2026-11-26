@@ -57,7 +57,17 @@ export class AuditService {
   }
 
   private static redactSensitive(obj: Record<string, unknown>): Record<string, unknown> {
-    const sensitiveKeys = ['password', 'otp', 'token', 'refreshToken', 'accessToken', 'secret'];
+    const sensitiveKeys = [
+      'password',
+      'otp',
+      'token',
+      'refreshToken',
+      'accessToken',
+      'secret',
+      'latitude',
+      'longitude',
+      'coordinates'
+    ];
     const cleaned: Record<string, unknown> = {};
 
     for (const [key, val] of Object.entries(obj)) {

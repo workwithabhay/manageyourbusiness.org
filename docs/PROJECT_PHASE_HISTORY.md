@@ -65,3 +65,24 @@ The project is structured into 7 distinct commercial-grade phases:
   - Full RBAC integration aligned with Phase 1 roles (`OWNER`, `ADMIN`, `MANAGER`, `RECEPTIONIST`, `ACCOUNTANT`).
   - Comprehensive documentation in `docs/PHASE_3_COMPLETION_REPORT.md` and `docs/PHASE_3_FINAL_BILLING_AUDIT.md`.
   - Deliver automated unit, integration, security, concurrency, recurring billing, and regression test suites.
+
+---
+
+## Phase 4: QR Attendance, Location Verification, Check-in/Check-out and Attendance Logs
+- **Status**: `COMPLETED — VERIFIED`
+- **Completed On**: 2026-11-26
+- **Completion Report**: `docs/PHASE_4_COMPLETION_REPORT.md`
+- **Verification**: 49 automated tests passed across 4 test suites; 182/182 cumulative tests passing (100% across 27 test files).
+- **Key Modules Delivered**:
+  - Precision Geolocation Utility (`calculateDistance`, `validateGeofence`) using the spherical Haversine formula ($R=6,371,000$m), coordinate range validation, and branch-configurable radius and accuracy thresholds.
+  - Branch Geofence Configuration supporting `STRICT`, `RELAXED`, and `DISABLED` location policies with optional manual override permissions.
+  - Cryptographically secure Attendance QR Code Engine with 32-byte crypto random tokens, SHA-256 token hashing, single active QR enforcement via MongoDB partial unique index, rotation, and deactivation.
+  - Customer Check-In Engine (`POST /api/v1/attendance/check-in`) with branch geofence verification, tenant membership policy check (`REQUIRE_ACTIVE_MEMBERSHIP`), duplicate open session prevention, and idempotency key support.
+  - Customer Check-Out Engine (`POST /api/v1/attendance/check-out`) with server-calculated duration, auto-closure of open session, and support for explicit session IDs or automatic resolution.
+  - MongoDB Partial Unique Index on `{ tenantId: 1, customerId: 1, status: 1 }` with `partialFilterExpression: { status: 'OPEN' }`, physically preventing concurrent open sessions at the database engine level.
+  - Live Facility Occupancy (`GET /api/v1/attendance/current`) computing dynamic elapsed duration per customer and total headcount.
+  - Customer Personal Attendance Views (`GET /api/v1/attendance/my-current`, `GET /api/v1/attendance/my-history`) scoped to the authenticated customer user.
+  - Multi-Dimensional Staff Attendance Logs and Aggregation Reports (`GET /api/v1/attendance`, `GET /api/v1/attendance/:id`, `GET /api/v1/attendance/reports/summary`, `GET /api/v1/customers/:id/attendance`).
+  - Manual Attendance Operations (`POST /api/v1/attendance/manual`, `PATCH /api/v1/attendance/:id/manual-close`, `PATCH /api/v1/attendance/:id/correct`, `POST /api/v1/attendance/:id/void`) with mandatory staff reasoning and audit trail tracking.
+  - Coordinate privacy protection redacting raw coordinates from all audit logs.
+  - Comprehensive unit, integration, security, and concurrency test suites.

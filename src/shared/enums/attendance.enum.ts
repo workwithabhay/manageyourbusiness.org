@@ -1,0 +1,41 @@
+export enum AttendanceStatus {
+  OPEN = 'OPEN',
+  COMPLETED = 'COMPLETED',
+  MANUALLY_CLOSED = 'MANUALLY_CLOSED',
+  VOIDED = 'VOIDED'
+}
+
+export enum AttendanceMethod {
+  QR = 'QR',
+  MANUAL = 'MANUAL',
+  KIOSK = 'KIOSK'
+}
+
+export enum LocationVerificationStatus {
+  VERIFIED = 'VERIFIED',
+  OUTSIDE_GEOFENCE = 'OUTSIDE_GEOFENCE',
+  ACCURACY_TOO_LOW = 'ACCURACY_TOO_LOW',
+  VERIFICATION_DISABLED = 'VERIFICATION_DISABLED',
+  MANUAL_OVERRIDE = 'MANUAL_OVERRIDE',
+  SKIPPED = 'SKIPPED'
+}
+
+export enum AttendanceQrStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  EXPIRED = 'EXPIRED',
+  ROTATED = 'ROTATED'
+}
+
+export enum LocationPolicy {
+  STRICT = 'STRICT',
+  LENIENT = 'LENIENT',
+  DISABLED = 'DISABLED'
+}
+
+export enum TenantAttendancePolicy {
+  REQUIRE_ACTIVE_MEMBERSHIP = 'REQUIRE_ACTIVE_MEMBERSHIP',
+  ALLOW_ALL = 'ALLOW_ALL',
+  MEMBERSHIP_OPTIONAL = 'MEMBERSHIP_OPTIONAL'
+}
+

@@ -513,6 +513,65 @@ Immutable customer invoice documents and line items.
 }
 ```
 
+### `attendance_qrs`
+Cryptographically secure QR codes for branch check-in/out.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,       // ref: 'Tenant'
+  branchId: ObjectId,       // ref: 'Branch'
+  tokenHash: string,        // SHA-256 hash of 32-byte crypto random token (Unique)
+  status: 'ACTIVE' | 'REVOKED' | 'EXPIRED',
+  expiresAt?: Date,
+  lastRotatedAt?: Date,
+  createdBy: ObjectId,      // ref: 'User'
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
+### `attendance_logs`
+Records every customer check-in, check-out, manual correction, and status transition.
+```typescript
+{
+  _id: ObjectId,
+  tenantId: ObjectId,       // ref: 'Tenant'
+  branchId: ObjectId,       // ref: 'Branch'
+  customerId: ObjectId,     // ref: 'Customer'
+  membershipId?: ObjectId,   // ref: 'CustomerMembership'
+  status: 'OPEN' | 'CLOSED' | 'AUTO_CLOSED' | 'CORRECTED' | 'VOID',
+  method: 'QR_SCAN' | 'MANUAL_STAFF' | 'KIOSK' | 'BIOMETRIC',
+  checkInTime: Date,
+  checkOutTime?: Date,
+  durationMinutes?: number,
+  locationVerification: {
+    status: 'VERIFIED' | 'FAILED' | 'SKIPPED' | 'OVERRIDDEN',
+    distanceMeters?: number,
+    accuracyMeters?: number,
+    reason?: string
+  },
+  correctionDetails?: {
+    originalCheckInTime?: Date,
+    originalCheckOutTime?: Date,
+    reason: string,
+    correctedBy: ObjectId,   // ref: 'User'
+    correctedAt: Date
+  },
+  voidDetails?: {
+    reason: string,
+    voidedBy: ObjectId,      // ref: 'User'
+    voidedAt: Date
+  },
+  manualEntryReason?: string,
+  staffNotes?: string,
+  idempotencyKey?: string,
+  createdBy?: ObjectId,      // ref: 'User'
+  updatedBy?: ObjectId,      // ref: 'User'
+  createdAt: Date,
+  updatedAt: Date
+}
+```
+
 ---
 
 ## 2. Database Indexes & Constraints
@@ -533,10 +592,11 @@ Immutable customer invoice documents and line items.
 | `audit_logs` | `{ createdAt: 1 }` | TTL (31536000s) | 365-day compliance retention policy |
 | `email_delivery_logs` | `{ createdAt: 1 }` | TTL (7776000s) | 90-day delivery log retention policy |
 | `customers` | `{ tenantId: 1, customerCode: 1 }` | **Compound Unique** | Unique customer identifier per business |
-| `customers` | `{ tenantId: 1, normalizedPhone: 1 }` | Compound | Fast lookup & duplicate phone prevention |
+| `customers` | `{ tenantId: 1, normalizedPhone: 1 }` | **Compound Unique** | Fast lookup & duplicate phone prevention |
 | `customers` | `{ tenantId: 1, normalizedEmail: 1 }` | Compound (Sparse) | Fast lookup & duplicate email prevention |
 | `customers` | `{ tenantId: 1, status: 1, createdAt: -1 }` | Compound | Fast filtered paginated listings |
 | `customers` | `{ tenantId: 1, branchId: 1 }` | Compound | Branch-level customer queries |
+| `customers` | `{ tenantId: 1, userId: 1 }` | Compound (Sparse) | Customer auth user mapping |
 | `registrationforms` | `{ publicToken: 1 }` | **Unique (Sparse)** | Unpredictable public QR routing |
 | `registrationforms` | `{ tenantId: 1 }` | **Partial Unique** (`status: 'ACTIVE'`) | At most ONE active form per tenant constraint |
 | `registrationforms` | `{ tenantId: 1, status: 1 }` | Compound | Tenant form management |
@@ -557,3 +617,10 @@ Immutable customer invoice documents and line items.
 | `invoices` | `{ tenantId: 1, customerId: 1, issueDate: -1 }` | Compound | Customer invoice history |
 | `invoices` | `{ tenantId: 1, status: 1, dueDate: 1 }` | Compound | Due date and status queries |
 | `invoices` | `{ tenantId: 1, idempotencyKey: 1 }` | **Compound Unique (Sparse)** | Safe invoice deduplication |
+| `attendance_qrs` | `{ tokenHash: 1 }` | **Unique** | Cryptographic token lookup |
+| `attendance_qrs` | `{ tenantId: 1, branchId: 1, status: 1 }` | **Partial Unique** (`status: 'ACTIVE'`) | At most ONE active QR code per branch |
+| `attendance_logs` | `{ tenantId: 1, customerId: 1, status: 1 }` | **Partial Unique** (`status: 'OPEN'`) | Single concurrent open session per customer |
+| `attendance_logs` | `{ tenantId: 1, idempotencyKey: 1 }` | **Partial Unique** (`idempotencyKey: { $type: 'string' }`) | Check-in deduplication |
+| `attendance_logs` | `{ tenantId: 1, branchId: 1, checkInTime: -1 }` | Compound | Branch-level chronological attendance |
+| `attendance_logs` | `{ tenantId: 1, customerId: 1, checkInTime: -1 }` | Compound | Customer attendance history |
+| `attendance_logs` | `{ tenantId: 1, status: 1, checkInTime: -1 }` | Compound | Live currently-inside query & logs |

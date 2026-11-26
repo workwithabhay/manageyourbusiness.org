@@ -1,5 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
 import { BusinessCategory, TenantStatus } from '../../shared/enums/tenantStatus.enum';
+import { TenantAttendancePolicy } from '../../shared/enums/attendance.enum';
 
 export interface ITenantAddress {
   street?: string;
@@ -30,6 +31,7 @@ export interface ITenant extends Document {
   logoUrl?: string;
   description?: string;
   activeFormId?: Types.ObjectId;
+  attendancePolicy?: TenantAttendancePolicy;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -102,7 +104,12 @@ const tenantSchema = new Schema<ITenant>(
     },
     logoUrl: { type: String, trim: true },
     description: { type: String, trim: true, maxlength: 1000 },
-    activeFormId: { type: Schema.Types.ObjectId, ref: 'RegistrationForm' }
+    activeFormId: { type: Schema.Types.ObjectId, ref: 'RegistrationForm' },
+    attendancePolicy: {
+      type: String,
+      enum: Object.values(TenantAttendancePolicy),
+      default: TenantAttendancePolicy.REQUIRE_ACTIVE_MEMBERSHIP
+    }
   },
   {
     timestamps: true,

@@ -22,6 +22,7 @@ import { membershipPlanRoutes } from './modules/membership-plans/membershipPlan.
 import { customChargeRoutes } from './modules/custom-charges/customCharge.routes';
 import { customerMembershipRoutes } from './modules/customer-memberships/customerMembership.routes';
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
+import { attendanceRoutes } from './modules/attendance/attendance.routes';
 
 export const createApp = (): Application => {
   const app = express();
@@ -67,6 +68,7 @@ export const createApp = (): Application => {
   app.use('/api/v1/custom-charges', customChargeRoutes);
   app.use('/api/v1/memberships', customerMembershipRoutes);
   app.use('/api/v1/invoices', invoiceRoutes);
+  app.use('/api/v1/attendance', attendanceRoutes);
 
   // 404 Handler
   app.use(notFoundHandler);

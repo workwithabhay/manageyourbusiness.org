@@ -4,6 +4,7 @@ import { TenantModel } from '../../src/modules/tenants/tenant.model';
 import { BranchModel } from '../../src/modules/branches/branch.model';
 import { TenantMembershipModel } from '../../src/modules/tenants/tenantMembership.model';
 import { SaasSubscriptionModel } from '../../src/modules/subscriptions/subscription.model';
+import { CustomerModel } from '../../src/modules/customers/customer.model';
 import { SessionModel } from '../../src/modules/auth/session.model';
 import { JwtUtil } from '../../src/shared/utils/jwt';
 import { CryptoUtil } from '../../src/shared/utils/crypto';
@@ -147,5 +148,63 @@ export class TestFactory {
     });
 
     return { user, membership, session, accessToken };
+  }
+
+  public static async createCustomerUser(
+    tenantId: Types.ObjectId,
+    branchId: Types.ObjectId,
+    customerOptions?: {
+      email?: string;
+      fullName?: string;
+      phone?: string;
+    }
+  ) {
+    const randomId = Math.floor(1000 + Math.random() * 9000);
+    const email = customerOptions?.email || `customer_${randomId}@gmail.com`;
+    const phone = customerOptions?.phone || `99887${randomId}`;
+
+    const user = await UserModel.create({
+      name: customerOptions?.fullName || `Customer ${randomId}`,
+      email,
+      phone,
+      status: 'ACTIVE',
+      isEmailVerified: true
+    });
+
+    const customer = await CustomerModel.create({
+      tenantId,
+      branchId,
+      userId: user._id,
+      customerCode: `CUST-${randomId}`,
+      firstName: customerOptions?.fullName?.split(' ')[0] || 'Customer',
+      lastName: customerOptions?.fullName?.split(' ')[1] || `${randomId}`,
+      fullName: customerOptions?.fullName || `Customer ${randomId}`,
+      phone,
+      normalizedPhone: phone,
+      email,
+      normalizedEmail: email.toLowerCase(),
+      countryCallingCode: '+91',
+      status: 'ACTIVE',
+      registrationSource: 'MANUAL',
+      registeredAt: new Date()
+    });
+
+    const rawRefresh = CryptoUtil.generateRefreshToken();
+    const session = await SessionModel.create({
+      userId: user._id,
+      tenantId,
+      refreshTokenHash: CryptoUtil.hashRefreshToken(rawRefresh),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      isRevoked: false
+    });
+
+    const accessToken = JwtUtil.signAccessToken({
+      userId: user._id.toString(),
+      sessionId: session._id.toString(),
+      tenantId: tenantId.toString(),
+      role: 'CUSTOMER'
+    });
+
+    return { user, customer, session, accessToken };
   }
 }

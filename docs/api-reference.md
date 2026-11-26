@@ -524,3 +524,121 @@ Render clean, print-ready, formatted HTML invoice for browser display or PDF exp
 Void an invoice with mandatory audit reason.
 - **Middleware**: `requireRoles(OWNER, ADMIN, ACCOUNTANT)`.
 
+---
+
+## 14. Attendance & QR Endpoints (`/api/v1/attendance`)
+
+### `POST /api/v1/attendance/qr/generate`
+Generate cryptographically secure 32-byte QR code for a branch (revokes previous active QR).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Request Body**: `{ "branchId": "string", "expiresInDays": 365 }`
+- **Response**: `201 Created` with raw `qrToken`.
+
+### `GET /api/v1/attendance/qr/active`
+Get metadata of currently active QR for a branch (token hash only; raw token is not exposed).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Query Params**: `branchId`.
+
+### `POST /api/v1/attendance/qr/rotate`
+Rotate QR token immediately: revokes current active QR and provisions new 32-byte token.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Request Body**: `{ "branchId": "string", "expiresInDays": 365 }`
+
+### `POST /api/v1/attendance/qr/deactivate`
+Deactivate/revoke active QR for a branch.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Request Body**: `{ "branchId": "string" }`
+
+### `POST /api/v1/attendance/check-in`
+Customer check-in via QR scan and device geolocation.
+- **Middleware**: `authenticate`, `resolveTenant`, `tenantStatusGuard`, `subscriptionGuard`.
+- **Request Body**:
+  ```json
+  {
+    "qrToken": "string",
+    "branchId": "string (optional)",
+    "latitude": 28.6139,
+    "longitude": 77.2090,
+    "accuracy": 15,
+    "idempotencyKey": "string (optional)"
+  }
+  ```
+- **Response**: `201 Created` with open attendance session.
+
+### `POST /api/v1/attendance/check-out`
+Customer check-out via QR scan or open session resolution.
+- **Middleware**: `authenticate`, `resolveTenant`, `tenantStatusGuard`, `subscriptionGuard`.
+- **Request Body**:
+  ```json
+  {
+    "qrToken": "string (optional)",
+    "attendanceId": "string (optional)",
+    "latitude": 28.6139,
+    "longitude": 77.2090,
+    "accuracy": 15
+  }
+  ```
+- **Response**: `200 OK` with closed attendance session and `durationMinutes`.
+
+### `GET /api/v1/attendance/current`
+Get live "currently inside" occupancy headcount and active attendee list.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, TRAINER)`.
+- **Query Params**: `branchId` (optional).
+
+### `GET /api/v1/attendance/my-current`
+Get currently open attendance session for authenticated customer.
+- **Middleware**: `authenticate`, `resolveTenant`, `tenantStatusGuard`, `subscriptionGuard`.
+
+### `GET /api/v1/attendance/my-history`
+Get paginated attendance history for authenticated customer.
+- **Middleware**: `authenticate`, `resolveTenant`, `tenantStatusGuard`, `subscriptionGuard`.
+- **Query Params**: `page`, `limit`, `startDate`, `endDate`.
+
+### `GET /api/v1/attendance`
+Paginated staff attendance log search with filters.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, TRAINER, ACCOUNTANT)`.
+- **Query Params**: `page`, `limit`, `branchId`, `customerId`, `status`, `method`, `startDate`, `endDate`.
+
+### `GET /api/v1/attendance/:id`
+Get single attendance log details with customer and branch data.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, TRAINER, ACCOUNTANT)`.
+
+### `GET /api/v1/attendance/reports/summary`
+Get aggregated attendance analytics (total sessions, distinct customers, avg duration, peak hours, daily distribution).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, ACCOUNTANT)`.
+- **Query Params**: `branchId`, `startDate`, `endDate`.
+
+### `GET /api/v1/customers/:id/attendance`
+Get complete attendance history for specific customer.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, TRAINER)`.
+
+### `POST /api/v1/attendance/manual`
+Staff manual check-in entry for customer.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Request Body**:
+  ```json
+  {
+    "customerId": "string",
+    "branchId": "string",
+    "checkInTime": "2026-11-26T10:00:00Z (optional)",
+    "checkOutTime": "2026-11-26T11:00:00Z (optional)",
+    "reason": "Card reader malfunction",
+    "staffNotes": "Customer arrived with trainer"
+  }
+  ```
+
+### `PATCH /api/v1/attendance/:id/manual-close`
+Staff manual check-out of an open attendance session.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST)`.
+- **Request Body**: `{ "checkOutTime": "string (optional)", "reason": "Customer forgot to scan out" }`
+
+### `PATCH /api/v1/attendance/:id/correct`
+Correct attendance timestamps with mandatory audit reason.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Request Body**: `{ "checkInTime": "string (optional)", "checkOutTime": "string (optional)", "reason": "string" }`
+
+### `POST /api/v1/attendance/:id/void`
+Void an attendance session with mandatory audit reason.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`.
+- **Request Body**: `{ "reason": "Accidental duplicate manual entry" }`
+

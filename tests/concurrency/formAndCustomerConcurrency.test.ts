@@ -4,6 +4,7 @@ import { createApp } from '../../src/app';
 import { TestFactory } from '../helpers/testFactory';
 import { FormTemplateType, FormStatus } from '../../src/shared/enums/form.enum';
 import { RegistrationFormModel } from '../../src/modules/forms/registrationForm.model';
+import { RegistrationSubmissionModel } from '../../src/modules/forms/registrationSubmission.model';
 import { CustomerModel } from '../../src/modules/customers/customer.model';
 
 const app = createApp();
@@ -13,6 +14,8 @@ describe('Concurrency Tests: Form Activation & Atomic Customer Registration', ()
   let context: any;
 
   beforeAll(async () => {
+    await CustomerModel.init();
+    await RegistrationSubmissionModel.init();
     context = await TestFactory.createTenantContext({ tenantName: 'Concurrency Testing Facility' });
   });
 

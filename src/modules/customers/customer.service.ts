@@ -36,6 +36,7 @@ export class CustomerService {
       registrationFormId?: Types.ObjectId;
       registrationFormVersion?: number;
       createdBy?: Types.ObjectId;
+      userId?: Types.ObjectId;
     },
     metadata?: { ipAddress?: string; userAgent?: string; requestId?: string }
   ): Promise<ICustomer> {
@@ -108,31 +109,57 @@ export class CustomerService {
     const customerCode = await this.generateCustomerCode(tId);
     const fullName = (data.firstName.trim() + (data.lastName ? ' ' + data.lastName.trim() : '')).trim();
 
-    const customer = await CustomerModel.create({
-      tenantId: tId,
-      branchId,
-      customerCode,
-      firstName: data.firstName.trim(),
-      lastName: data.lastName?.trim() || '',
-      fullName,
-      email,
-      normalizedEmail,
-      phone: data.phone.trim(),
-      normalizedPhone,
-      countryCallingCode: data.countryCallingCode || '+91',
-      gender: data.gender,
-      dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : undefined,
-      address: data.address,
-      emergencyContact: data.emergencyContact,
-      customFields: data.customFields || {},
-      status: CustomerStatus.ACTIVE,
-      registrationSource: data.registrationSource || RegistrationSource.MANUAL,
-      registrationFormId: data.registrationFormId,
-      registrationFormVersion: data.registrationFormVersion,
-      registeredAt: new Date(),
-      createdBy: data.createdBy,
-      updatedBy: data.createdBy
-    });
+    let customer: ICustomer;
+    try {
+      customer = await CustomerModel.create({
+        tenantId: tId,
+        branchId,
+        userId: data.userId,
+        customerCode,
+        firstName: data.firstName.trim(),
+        lastName: data.lastName?.trim() || '',
+        fullName,
+        email,
+        normalizedEmail,
+        phone: data.phone.trim(),
+        normalizedPhone,
+        countryCallingCode: data.countryCallingCode || '+91',
+        gender: data.gender,
+        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : undefined,
+        address: data.address,
+        emergencyContact: data.emergencyContact,
+        customFields: data.customFields || {},
+        status: CustomerStatus.ACTIVE,
+        registrationSource: data.registrationSource || RegistrationSource.MANUAL,
+        registrationFormId: data.registrationFormId,
+        registrationFormVersion: data.registrationFormVersion,
+        registeredAt: new Date(),
+        createdBy: data.createdBy,
+        updatedBy: data.createdBy
+      });
+    } catch (err: any) {
+      if (err.code === 11000) {
+        if (err.keyPattern?.normalizedPhone || (err.message && err.message.includes('normalizedPhone'))) {
+          const existing = await CustomerModel.findOne({ tenantId: tId, normalizedPhone });
+          throw new AppError(
+            409,
+            `A customer with phone number '${data.phone}' already exists in your organization.`,
+            ErrorCodes.CUSTOMER_DUPLICATE_PHONE,
+            existing ? { existingCustomerId: existing._id, customerCode: existing.customerCode } : undefined
+          );
+        }
+        if (err.keyPattern?.normalizedEmail || (err.message && err.message.includes('normalizedEmail'))) {
+          const existing = await CustomerModel.findOne({ tenantId: tId, normalizedEmail });
+          throw new AppError(
+            409,
+            `A customer with email '${email}' already exists in your organization.`,
+            ErrorCodes.CUSTOMER_DUPLICATE_EMAIL,
+            existing ? { existingCustomerId: existing._id, customerCode: existing.customerCode } : undefined
+          );
+        }
+      }
+      throw err;
+    }
 
     await AuditService.log({
       actorId: data.createdBy,

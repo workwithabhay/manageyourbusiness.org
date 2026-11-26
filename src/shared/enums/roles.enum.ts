@@ -8,7 +8,8 @@ export enum TenantRole {
   MANAGER = 'MANAGER',
   RECEPTIONIST = 'RECEPTIONIST',
   TRAINER = 'TRAINER',
-  ACCOUNTANT = 'ACCOUNTANT'
+  ACCOUNTANT = 'ACCOUNTANT',
+  CUSTOMER = 'CUSTOMER'
 }
 
 export type AnyRole = PlatformRole | TenantRole;

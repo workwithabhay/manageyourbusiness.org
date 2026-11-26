@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { CustomerController } from './customer.controller';
+import { AttendanceController } from '../attendance/attendance.controller';
 import { authenticate } from '../../middleware/authenticate';
 import { resolveTenant } from '../../middleware/resolveTenant';
 import { requireMembership } from '../../middleware/requireMembership';
@@ -42,6 +43,19 @@ customerRoutes.get(
     TenantRole.ACCOUNTANT
   ),
   CustomerController.getCustomerById
+);
+
+// View customer attendance: OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT
+customerRoutes.get(
+  '/:id/attendance',
+  requireRoles(
+    TenantRole.OWNER,
+    TenantRole.ADMIN,
+    TenantRole.MANAGER,
+    TenantRole.RECEPTIONIST,
+    TenantRole.ACCOUNTANT
+  ),
+  AttendanceController.getCustomerAttendance
 );
 
 // Create and update customers: OWNER, ADMIN, MANAGER, RECEPTIONIST

@@ -9,7 +9,7 @@ Production-grade, secure, multi-tenant backend foundation for membership and bus
 | 1 | Foundation, Authentication, Authorization, Business Onboarding and SaaS Subscription Foundation | COMPLETED — VERIFIED | Recoverable onboarding, RBAC, multi-tenant session management, SaaS plans, distributed reminders | 38/38 tests passing (100%) | 2026-11-24 |
 | 2 | Customer Management, Custom Registration Forms and Registration QR | COMPLETED — VERIFIED | Full customer profiles, dynamic form builder, versioned snapshots, QR tokens, public submission engine | 36/36 tests passing (100%) | 2026-11-24 |
 | 3 | Memberships, Plans, Custom Charges, Billing Cycles and Invoice Engine | COMPLETED — AUDITED & VERIFIED | Configurable plans, custom charges, authoritative pricing, recurring billing engine, anchored calendar arithmetic, immutable invoice engine | 59/59 tests passing (133/133 cumulative 100%) | 2026-11-25 |
-| 4 | QR Attendance, Location Verification, Check-in/Check-out and Attendance Logs | NOT STARTED | Not started | Not started | — |
+| 4 | QR Attendance, Location Verification, Check-in/Check-out and Attendance Logs | COMPLETED — VERIFIED | 32-byte hashed QR tokens, Haversine geofence verification, check-in/out state machine, live attendance & customer history | 49/49 tests passing (182/182 cumulative 100%) | 2026-11-26 |
 | 5 | Reviews, Feedback Collection, Review QR and Google Business Integration | NOT STARTED | Not started | Not started | — |
 | 6 | Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation | NOT STARTED | Not started | Not started | — |
 | 7 | Super Admin, Analytics, Reporting, Security Hardening and Production Readiness | NOT STARTED | Not started | Not started | — |
@@ -69,10 +69,23 @@ npm run dev
 
 ---
 
+## Phase 4 Highlights: QR Attendance, Geolocation Verification & Check-in/Out Engine
+
+- **Cryptographically Secure Attendance QR**: 32-byte crypto tokens, SHA-256 hashed storage, zero internal ID leakage, with atomic token rotation and single-active QR enforcement per branch.
+- **Precision Geofencing (Haversine)**: Reusable distance formula ($R=6,371,000$m), branch-configured radius and maximum accuracy thresholds, coordinate bounds validation, and GPS spoofing mitigation.
+- **Check-In/Check-Out State Machine**: Partial unique index on `{ tenantId: 1, customerId: 1, status: 1 }` where `status = 'OPEN'`, eliminating double-check-in race conditions; server-calculated session duration upon check-out.
+- **Membership Policy Enforcement**: Tenant-configurable policy (`REQUIRE_ACTIVE_MEMBERSHIP` vs `ALLOW_ALL_CUSTOMERS`), verifying active/scheduled memberships and multi-branch applicability.
+- **Real-Time Presence & Personal History**: Instant "currently inside" headcount with live duration calculation, customer personal history, and multi-dimensional staff reporting.
+- **Audit-Logged Manual Operations**: Manual entry, manual close, time correction, and voiding with mandatory staff reason tracking and coordinate privacy redaction.
+
+---
+
 ## Documentation
 
 Comprehensive architectural and implementation guides are available in the [`docs/`](file:///Users/abhhiolics/Desktop/mbackend/docs) directory:
 
+- [Phase 4 Completion Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_4_COMPLETION_REPORT.md)
+- [Phase 3 Completion Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_3_COMPLETION_REPORT.md)
 - [Phase 2 Completion Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_2_COMPLETION_REPORT.md)
 - [Project Phase History](file:///Users/abhhiolics/Desktop/mbackend/docs/PROJECT_PHASE_HISTORY.md)
 - [System Architecture](file:///Users/abhhiolics/Desktop/mbackend/docs/architecture.md)
