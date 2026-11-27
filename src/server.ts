@@ -61,7 +61,7 @@ const startServer = async () => {
   }
 };
 
-if (require.main === module) {
+if (require.main === module || !process.env.VITEST) {
   startServer();
 }
 
