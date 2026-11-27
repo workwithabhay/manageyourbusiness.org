@@ -23,6 +23,8 @@ const startServer = async () => {
         { port: env.PORT, env: env.NODE_ENV, apiUrl: env.API_BASE_URL },
         `🚀 MBackend Multi-Tenant SaaS Engine running on port ${env.PORT}`
       );
+      console.log(`\n🚀 MBackend Multi-Tenant SaaS Engine running on http://localhost:${env.PORT}`);
+      console.log(`📡 Health Check: http://localhost:${env.PORT}/health/ready\n`);
     });
 
     // Graceful Shutdown Handling
