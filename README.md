@@ -12,7 +12,7 @@ Production-grade, secure, multi-tenant backend foundation for membership and bus
 | 4 | QR Attendance, Location Verification, Check-in/Check-out and Attendance Logs | COMPLETED — AUDITED & VERIFIED | 32-byte hashed QR tokens, Haversine geofence verification, check-in/out state machine, live attendance & customer history | 51/51 tests passing (184/184 cumulative 100%) | 2026-11-26 |
 | 5 | Reviews, Feedback Collection, Review QR and Google Business Integration | COMPLETED — AUDITED & VERIFIED | Hashed Review QRs, token rotation, strict anti-review gating Google integration, service recovery workflow, aggregation analytics | 53/53 tests passing (237/237 cumulative 100%) | 2026-11-26 |
 | 6 | Customer Payments, Payment Integration, Reminders, Overdue and Defaulter Automation | COMPLETED — AUDITED & VERIFIED | Integer paise financial ledger, invoice settlement, Razorpay & mock gateway, sequential receipts (REC-YYYY-XXXXXX), raw HMAC webhooks, distributed reminders & defaulter tracking, electricity utility billing | 33/33 tests passing (270/270 cumulative 100%) | 2026-11-26 |
-| 7 | Super Admin, Analytics, Reporting, Security Hardening and Production Readiness | NOT STARTED | Not started | Not started | — |
+| 7 | Super Admin, Analytics, Reporting, Security Hardening and Production Readiness | COMPLETED — AUDITED & VERIFIED | Super Admin allowlist & OTP, strict privilege separation, cross-tenant dashboard, verified paise revenue, time-series analytics, business governance & suspension, sensitive field redaction, health probes & graceful signals | 23/23 tests passing (293/293 cumulative 100%) | 2026-11-27 |
 
 ---
 
@@ -98,6 +98,19 @@ npm run dev
 
 - **Secure Review QR Subsystem**: High-entropy 32-byte crypto tokens with SHA-256 one-way hashing (`tokenHash`), instant rotation, deactivation, and zero leakage of raw secrets or staff IDs in public API responses.
 - **Strict Anti-Review Gating Guarantee**: Unconditional equal Google review opportunity for all ratings (1, 2, 3, 4, 5 stars). Zero rating-based filtering, gating, or redirection of negative reviews away from Google, strictly upholding Google Business Profile guidelines and FTC truth-in-advertising principles.
+
+---
+
+## Phase 7 Highlights: Super Admin, Platform Analytics & Production Readiness
+
+- **Super Admin Allowlist & OTP Auth**: Strictly restricted via environment variables (`SUPER_ADMIN_EMAILS`, `SUPER_ADMIN_EMAIL`), passwordless 6-digit OTP with HMAC-SHA256 peppering, single-use atomic consumption, and real-time allowlist revalidation on every privileged request.
+- **Strict Role & Session Boundary**: Tenant tokens (even for owners whose email matches the allowlist) cannot access Super Admin governance endpoints. Only authentications minted through the Super Admin portal (`role: SUPER_ADMIN`, `platformRole: SUPER_ADMIN`, `tenantId: null`) can access platform routes.
+- **Platform Dashboard & Verified Revenue Accounting**: Cross-tenant aggregate overview separating tenant customer collections from platform SaaS subscription revenue in integer paise. Excludes unverified/failed payments, computes net collections after refunds, and monitors live MongoDB ping latency.
+- **Platform Analytics Engine**: Time-series aggregations with date range validation (`startDate <= endDate`), category and tier filtering, daily collection curves, and zero-safe handling for empty ranges.
+- **Business Directory & Governance Controls**: Multi-attribute filtering, batch metrics resolution, and regex-sanitized search preventing ReDoS attacks. Non-destructive business suspension preserving all tenant records while enforcing `tenantStatusGuard`, instant reactivation, and manual subscription adjustments with audit logging.
+- **Platform Audit Logs & Credential Redaction**: Paginated audit log retrieval with actorType/action/date filtering and in-memory redaction of sensitive credentials (`token`, `password`, `otp`, `secret`).
+- **Operational Monitoring & Process Resilience**: Dual health probes (`/health/live` for process liveness, `/health/ready` for database readiness), platform metrics (`GET /api/v1/super-admin/health/metrics`), graceful shutdown on `SIGTERM`/`SIGINT`, and process error monitors (`unhandledRejection`, `uncaughtException`).
+- **Full Platform Verification**: 100% test pass rate across 37 test files (293 / 293 automated tests passing) with clean TypeScript compilation (`0` errors).
 - **Dynamic Public Landing Portal**: High-performance public landing page (`GET /api/v1/public/reviews/:token`) providing tenant/branch branding, custom greetings, and theme colors without revealing internal IDs.
 - **Private Feedback & Service Recovery Lifecycle**: Multi-status workflow (`NEW`, `UNDER_REVIEW`, `CONTACTED`, `RESOLVED`, `CLOSED`) with resolution notes, staff tracking, and private internal notes (`ReviewInternalNoteModel`).
 - **Review Analytics Aggregation Pipeline**: High-performance MongoDB facet pipeline computing average rating, 1-to-5 star distribution, volume trends, branch breakdowns, and service recovery resolution rates.

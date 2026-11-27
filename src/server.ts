@@ -45,6 +45,16 @@ const startServer = async () => {
 
     process.on('SIGTERM', () => shutdown('SIGTERM'));
     process.on('SIGINT', () => shutdown('SIGINT'));
+
+    // Handle Unhandled Promise Rejections & Uncaught Exceptions
+    process.on('unhandledRejection', (reason, promise) => {
+      logger.error({ reason, promise }, 'Unhandled Promise Rejection detected');
+    });
+
+    process.on('uncaughtException', (err) => {
+      logger.fatal({ err }, 'Uncaught Exception detected, shutting down');
+      shutdown('uncaughtException');
+    });
   } catch (err) {
     logger.fatal({ err }, 'Failed to initialize server application');
     process.exit(1);

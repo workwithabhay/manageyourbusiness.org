@@ -123,6 +123,8 @@ const tenantSchema = new Schema<ITenant>(
 );
 
 tenantSchema.index({ status: 1, category: 1 });
+tenantSchema.index({ createdAt: -1 });
+tenantSchema.index({ status: 1, createdAt: -1 });
 
 export const TenantModel = model<ITenant>('Tenant', tenantSchema);
 

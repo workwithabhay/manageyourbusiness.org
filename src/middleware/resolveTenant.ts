@@ -16,7 +16,7 @@ export const resolveTenant = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const isSuperAdmin = req.user?.platformRole === PlatformRole.SUPER_ADMIN;
+    const isSuperAdmin = req.user?.platformRole === PlatformRole.SUPER_ADMIN && req.role === PlatformRole.SUPER_ADMIN;
 
     // Super Admin can pass tenantId in params or query to inspect a specific tenant
     if (isSuperAdmin) {

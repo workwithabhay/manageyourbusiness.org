@@ -17,7 +17,8 @@ export const subscriptionGuard = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    if (req.user?.platformRole === PlatformRole.SUPER_ADMIN) {
+    // Super Admins acting under platform session bypass subscription restrictions
+    if (req.user?.platformRole === PlatformRole.SUPER_ADMIN && req.role === PlatformRole.SUPER_ADMIN) {
       return next();
     }
 

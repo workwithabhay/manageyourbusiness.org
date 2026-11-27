@@ -151,21 +151,111 @@ Prepares a valid purchase order and intent record with status `PAYMENT_PENDING` 
 
 ## 4. Platform Super Admin Endpoints (`/api/v1/super-admin`)
 
+All administrative routes except authentication require `authenticate` and `requireSuperAdmin` middleware. Access is strictly restricted to emails present in `SUPER_ADMIN_EMAILS` / `SUPER_ADMIN_EMAIL`.
+
 ### `POST /api/v1/super-admin/auth/login`
-Requests OTP for platform Super Admin. Restricted to `SUPER_ADMIN_EMAIL`.
-- **Request Body**: `{ "email": "superadmin@yourdomain.com" }`
+Requests a 6-digit OTP for platform Super Admin. Restricted to allowlisted emails. Non-allowlisted emails return generic message without creating OTP records.
+- **Rate Limit**: 5 attempts per 15 minutes (`superAdminRateLimiter`)
+- **Request Body**: `{ "email": "admin@yourdomain.com" }`
 
 ### `POST /api/v1/super-admin/auth/verify-otp`
-Verifies Super Admin OTP, issues platform access token.
-- **Request Body**: `{ "email": "superadmin@yourdomain.com", "otp": "112233" }`
+Verifies Super Admin OTP, atomically marks OTP consumed, and issues platform administrative tokens (`role: SUPER_ADMIN`, `tenantId: null`).
+- **Rate Limit**: 5 attempts per 15 minutes (`superAdminRateLimiter`)
+- **Request Body**: `{ "email": "admin@yourdomain.com", "otp": "112233" }`
 
-### `POST /api/v1/super-admin/tenants/:tenantId/suspend`
-Suspends a business tenant with reason. Enforces strict audit persistence.
+### `POST /api/v1/super-admin/auth/refresh`
+Refreshes platform access token using rotating refresh cookie or request body.
+- **Request Body** *(optional)*: `{ "refreshToken": "..." }`
+
+### `POST /api/v1/super-admin/auth/logout`
+Revokes the current platform administrative session and clears refresh token cookie.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+
+### `GET /api/v1/super-admin/auth/me`
+Retrieves authenticated Super Admin profile and active session expiration metadata.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+
+### `POST /api/v1/super-admin/auth/sessions/:sessionId/revoke`
+Revokes an administrative or platform session immediately, blocking token refresh and access.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+- **Request Body** *(optional)*: `{ "reason": "Administrative revocation" }`
+
+### `GET /api/v1/super-admin/dashboard/overview`
+Retrieves cross-tenant platform aggregates across:
+1. Business overview (total, active, suspended, archived, category breakdown, growth curves)
+2. Customer overview (total, active, inactive, defaulters count, growth over time)
+3. SaaS subscription overview (plan tier distribution, upcoming expirations, conversion rate)
+4. Verified revenue in integer paise (tenant customer collections vs SaaS subscription revenue, net revenue after refunds, payment method distribution)
+5. Operational health (MongoDB status, live ping latency, failed webhooks count)
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+
+### `GET /api/v1/super-admin/analytics`
+Generates time-series analytics filtered by date range, business category, or plan tier.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+- **Query Parameters**:
+  - `startDate`: string (ISO date, e.g., `2026-01-01T00:00:00.000Z`)
+  - `endDate`: string (ISO date, e.g., `2026-12-31T23:59:59.000Z`, must be $\ge startDate$)
+  - `category`: string (`Gym & Fitness`, `PG`, `Hostel`, `Library`, `Yoga`, `Other`)
+  - `planTier`: string (`starter`, `growth`, `business`)
+
+### `GET /api/v1/super-admin/businesses` (also accessible via `/tenants`)
+Lists businesses with pagination, filters, and batch metrics resolution. Free-text search sanitizes regex special characters.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+- **Query Parameters**:
+  - `page`: number (default: 1)
+  - `limit`: number (default: 20, max: 100)
+  - `search`: string (matches business name or slug; regex characters escaped)
+  - `status`: string (`ACTIVE`, `SUSPENDED`, `ARCHIVED`)
+  - `category`: string
+  - `sortBy`: string (`createdAt`, `name`)
+  - `sortOrder`: string (`asc`, `desc`)
+
+### `GET /api/v1/super-admin/businesses/:tenantId` (also accessible via `/tenants/:tenantId`)
+Retrieves deep business detail including owner profile, branches, SaaS subscription, customer counts, verified financial totals (paise), and recent audit events.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+
+### `POST /api/v1/super-admin/businesses/:tenantId/suspend` (also accessible via `/tenants/:tenantId/suspend`)
+Suspends a business tenant with mandatory reason, recording admin ID and timestamp. Preserves all tenant records while blocking staff access via `tenantStatusGuard`.
 - **Headers**: `Authorization: Bearer <superAdminToken>`
 - **Request Body**: `{ "reason": "Terms of service violation" }`
 
-### `POST /api/v1/super-admin/tenants/:tenantId/reactivate`
-Reactivates a suspended business tenant. Enforces strict audit persistence.
+### `POST /api/v1/super-admin/businesses/:tenantId/reactivate` (also accessible via `/tenants/:tenantId/reactivate`)
+Reactivates a suspended business tenant and clears suspension flags, immediately restoring operations.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+- **Request Body** *(optional)*: `{ "reason": "Compliance documentation verified" }`
+
+### `GET /api/v1/super-admin/businesses/:tenantId/subscription`
+Retrieves SaaS subscription details and active plan specifications for the specified tenant.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+
+### `PUT /api/v1/super-admin/businesses/:tenantId/subscription`
+Manually adjusts tenant SaaS subscription tier, extends expiration (`extendDays`), or changes status, logging an immutable audit record.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+- **Request Body**:
+  ```json
+  {
+    "planTier": "growth",
+    "extendDays": 30,
+    "status": "ACTIVE",
+    "reason": "Promotional enterprise trial extension"
+  }
+  ```
+
+### `GET /api/v1/super-admin/audit-logs`
+Retrieves paginated platform audit logs with credentials and secrets (`token`, `password`, `otp`, `secret`) automatically redacted.
+- **Headers**: `Authorization: Bearer <superAdminToken>`
+- **Query Parameters**:
+  - `page`: number (default: 1)
+  - `limit`: number (default: 20, max: 100)
+  - `actorType`: string (`USER`, `SUPER_ADMIN`, `SYSTEM`, `ANONYMOUS`)
+  - `action`: string
+  - `resourceType`: string
+  - `tenantId`: string
+  - `startDate`: string (ISO date)
+  - `endDate`: string (ISO date)
+
+### `GET /api/v1/super-admin/health/metrics`
+Retrieves operational health indicators including process uptime, memory consumption (`rssMb`, `heapUsedMb`), database readiness, and traffic metrics.
 - **Headers**: `Authorization: Bearer <superAdminToken>`
 
 ---

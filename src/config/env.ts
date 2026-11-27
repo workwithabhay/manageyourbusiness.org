@@ -31,6 +31,7 @@ const baseEnvSchema = z.object({
   OTP_MAX_HOURLY_SENDS: z.coerce.number().default(5),
 
   SUPER_ADMIN_EMAIL: z.string().email('SUPER_ADMIN_EMAIL must be a valid email'),
+  SUPER_ADMIN_EMAILS: z.string().optional(),
 
   EMAIL_PROVIDER: z.enum(['gmail', 'zepto', 'mock']).default('gmail'),
   SMTP_HOST: z.string().default('smtp.gmail.com'),

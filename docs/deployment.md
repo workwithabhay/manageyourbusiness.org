@@ -38,6 +38,7 @@ OTP_MAX_HOURLY_SENDS=5
 
 # Super Admin Platform Configuration
 SUPER_ADMIN_EMAIL=workwithabhaythakur@gmail.com
+SUPER_ADMIN_EMAILS=workwithabhaythakur@gmail.com,platform.admin@yourdomain.com
 
 # Email Provider Configuration (Gmail SMTP)
 EMAIL_PROVIDER=gmail

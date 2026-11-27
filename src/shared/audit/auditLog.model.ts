@@ -72,6 +72,7 @@ const auditLogSchema = new Schema<IAuditLog>(
 
 auditLogSchema.index({ tenantId: 1, createdAt: -1 });
 auditLogSchema.index({ actorId: 1, createdAt: -1 });
+auditLogSchema.index({ actorType: 1, createdAt: -1 });
 auditLogSchema.index({ action: 1, createdAt: -1 });
 // Retention policy: automatically purge audit logs older than 365 days
 auditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 });

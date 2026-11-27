@@ -14,8 +14,8 @@ export const tenantStatusGuard = (
   _res: Response,
   next: NextFunction
 ): void => {
-  // Super Admins bypass tenant status restrictions
-  if (req.user?.platformRole === PlatformRole.SUPER_ADMIN) {
+  // Super Admins acting under platform session bypass tenant status restrictions
+  if (req.user?.platformRole === PlatformRole.SUPER_ADMIN && req.role === PlatformRole.SUPER_ADMIN) {
     return next();
   }
 

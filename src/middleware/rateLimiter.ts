@@ -54,7 +54,7 @@ export const otpSendRateLimiter = rateLimit({
   }
 });
 
-// Super Admin strict limiter
+// Super Admin strict auth limiter
 export const superAdminRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: env.NODE_ENV === 'test' ? 10000 : 5,
@@ -64,7 +64,24 @@ export const superAdminRateLimiter = rateLimit({
   handler: (req, res) => {
     ResponseUtil.error(
       res,
-      'Super Admin rate limit reached. Access temporarily restricted.',
+      'Super Admin authentication rate limit reached. Access temporarily restricted.',
+      429,
+      ErrorCodes.RATE_LIMIT_EXCEEDED
+    );
+  }
+});
+
+// Super Admin platform operations limiter
+export const superAdminApiRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.NODE_ENV === 'test' ? 10000 : 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  handler: (req, res) => {
+    ResponseUtil.error(
+      res,
+      'Super Admin platform request rate limit exceeded. Please try again shortly.',
       429,
       ErrorCodes.RATE_LIMIT_EXCEEDED
     );

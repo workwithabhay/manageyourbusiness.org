@@ -15,8 +15,8 @@ export const requireMembership = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    // Super Admins bypass tenant membership requirements
-    if (req.user?.platformRole === PlatformRole.SUPER_ADMIN) {
+    // Super Admins acting under platform session bypass tenant membership requirements
+    if (req.user?.platformRole === PlatformRole.SUPER_ADMIN && req.role === PlatformRole.SUPER_ADMIN) {
       return next();
     }
 

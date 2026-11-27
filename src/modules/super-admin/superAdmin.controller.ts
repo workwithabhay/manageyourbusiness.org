@@ -1,9 +1,17 @@
 import { Request, Response, NextFunction } from 'express';
 import { SuperAdminService } from './superAdmin.service';
+import { SuperAdminDashboardService } from './superAdminDashboard.service';
 import { AuthService } from '../auth/auth.service';
 import { ResponseUtil } from '../../shared/utils/response';
 import { getCookieOptions } from '../../config/security';
 import { env } from '../../config/env';
+import { MetricsService } from '../../observability/metrics';
+import { DatabaseConnection } from '../../config/database';
+import {
+  platformAnalyticsQuerySchema,
+  listBusinessesQuerySchema,
+  listAuditLogsQuerySchema
+} from './superAdmin.validation';
 
 export class SuperAdminController {
   public static async requestLogin(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -116,6 +124,65 @@ export class SuperAdminController {
     );
   }
 
+  public static async revokeSession(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const sessionId = String(req.params.sessionId || req.body.sessionId);
+      const reason = req.body.reason || 'Administrative revocation';
+      const result = await SuperAdminService.revokeSession(
+        sessionId,
+        req.user!._id.toString(),
+        reason,
+        {
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+          requestId: res.locals.requestId
+        }
+      );
+      ResponseUtil.success(res, result, result.message, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getDashboardOverview(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await SuperAdminDashboardService.getDashboardOverview();
+      ResponseUtil.success(res, data, 'Platform dashboard overview retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getPlatformAnalytics(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query = platformAnalyticsQuerySchema.parse(req.query);
+      const data = await SuperAdminDashboardService.getPlatformAnalytics(query);
+      ResponseUtil.success(res, data, 'Platform analytics retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async listBusinesses(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query = listBusinessesQuerySchema.parse(req.query);
+      const result = await SuperAdminService.listBusinesses(query);
+      ResponseUtil.success(res, result, 'Businesses retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getBusinessDetail(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const tenantId = String(req.params.tenantId);
+      const result = await SuperAdminService.getBusinessDetail(tenantId);
+      ResponseUtil.success(res, result, 'Business details retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async suspendTenant(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const tenantId = String(req.params.tenantId);
@@ -144,6 +211,73 @@ export class SuperAdminController {
         requestId: res.locals.requestId
       });
       ResponseUtil.success(res, result, result.message, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getTenantSubscription(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const tenantId = String(req.params.tenantId);
+      const result = await SuperAdminService.getTenantSubscription(tenantId);
+      ResponseUtil.success(res, result, 'Tenant subscription retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async adjustTenantSubscription(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const tenantId = String(req.params.tenantId);
+      const result = await SuperAdminService.adjustTenantSubscription(tenantId, req.body, {
+        id: req.user!._id.toString(),
+        email: req.user!.email,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        requestId: res.locals.requestId
+      });
+      ResponseUtil.success(res, result, result.message, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async listAuditLogs(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query = listAuditLogsQuerySchema.parse(req.query);
+      const result = await SuperAdminService.listAuditLogs(query);
+      ResponseUtil.success(res, result, 'Platform audit logs retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getHealthMetrics(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const isDbConnected = DatabaseConnection.isReady();
+      const metrics = MetricsService.getMetrics();
+      const memory = process.memoryUsage();
+
+      ResponseUtil.success(
+        res,
+        {
+          status: isDbConnected ? 'HEALTHY' : 'DEGRADED',
+          database: {
+            status: isDbConnected ? 'CONNECTED' : 'DISCONNECTED',
+            readyState: isDbConnected ? 1 : 0
+          },
+          uptimeSeconds: Math.floor(process.uptime()),
+          memory: {
+            rssMb: Math.round(memory.rss / (1024 * 1024)),
+            heapTotalMb: Math.round(memory.heapTotal / (1024 * 1024)),
+            heapUsedMb: Math.round(memory.heapUsed / (1024 * 1024))
+          },
+          trafficMetrics: metrics,
+          timestamp: new Date().toISOString()
+        },
+        'Platform health metrics retrieved successfully',
+        200
+      );
     } catch (error) {
       next(error);
     }

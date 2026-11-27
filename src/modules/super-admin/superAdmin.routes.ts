@@ -1,18 +1,26 @@
 import { Router } from 'express';
 import { SuperAdminController } from './superAdmin.controller';
-import { superAdminRateLimiter } from '../../middleware/rateLimiter';
+import { superAdminRateLimiter, superAdminApiRateLimiter } from '../../middleware/rateLimiter';
 import { validateRequest } from '../../middleware/validateRequest';
 import { authenticate } from '../../middleware/authenticate';
 import { requireSuperAdmin } from '../../middleware/authorize';
 import {
   superAdminLoginSchema,
   superAdminVerifyOtpSchema,
-  suspendTenantSchema
+  suspendTenantSchema,
+  reactivateTenantSchema,
+  adjustSubscriptionSchema,
+  listBusinessesQuerySchema,
+  platformAnalyticsQuerySchema,
+  listAuditLogsQuerySchema,
+  revokeSessionSchema
 } from './superAdmin.validation';
 
 const router = Router();
 
-// Super Admin Authentication
+// ============================================================================
+// 1. Super Admin Authentication (Public with strict brute-force rate limiter)
+// ============================================================================
 router.post(
   '/auth/login',
   superAdminRateLimiter,
@@ -28,14 +36,119 @@ router.post(
 );
 
 router.post('/auth/refresh', superAdminRateLimiter, SuperAdminController.refreshToken);
+
+// ============================================================================
+// 2. Authenticated Super Admin Session Management
+// ============================================================================
 router.post('/auth/logout', authenticate, requireSuperAdmin, SuperAdminController.logout);
 router.get('/auth/me', authenticate, requireSuperAdmin, SuperAdminController.getMe);
+router.post(
+  '/auth/sessions/:sessionId/revoke',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ body: revokeSessionSchema.omit({ sessionId: true }).optional() }),
+  SuperAdminController.revokeSession
+);
 
-// Platform Tenant Governance
+// ============================================================================
+// 3. Platform Dashboard & Analytics
+// ============================================================================
+router.get(
+  '/dashboard/overview',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  SuperAdminController.getDashboardOverview
+);
+
+router.get(
+  '/analytics',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ query: platformAnalyticsQuerySchema }),
+  SuperAdminController.getPlatformAnalytics
+);
+
+// ============================================================================
+// 4. Business Management & Platform Controls (/businesses and /tenants aliases)
+// ============================================================================
+router.get(
+  '/businesses',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ query: listBusinessesQuerySchema }),
+  SuperAdminController.listBusinesses
+);
+
+router.get(
+  '/businesses/:tenantId',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  SuperAdminController.getBusinessDetail
+);
+
+router.post(
+  '/businesses/:tenantId/suspend',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ body: suspendTenantSchema }),
+  SuperAdminController.suspendTenant
+);
+
+router.post(
+  '/businesses/:tenantId/reactivate',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ body: reactivateTenantSchema }),
+  SuperAdminController.reactivateTenant
+);
+
+router.get(
+  '/businesses/:tenantId/subscription',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  SuperAdminController.getTenantSubscription
+);
+
+router.put(
+  '/businesses/:tenantId/subscription',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ body: adjustSubscriptionSchema }),
+  SuperAdminController.adjustTenantSubscription
+);
+
+// Backward-compatible /tenants endpoints
+router.get(
+  '/tenants',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ query: listBusinessesQuerySchema }),
+  SuperAdminController.listBusinesses
+);
+
+router.get(
+  '/tenants/:tenantId',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  SuperAdminController.getBusinessDetail
+);
+
 router.post(
   '/tenants/:tenantId/suspend',
   authenticate,
   requireSuperAdmin,
+  superAdminApiRateLimiter,
   validateRequest({ body: suspendTenantSchema }),
   SuperAdminController.suspendTenant
 );
@@ -44,8 +157,49 @@ router.post(
   '/tenants/:tenantId/reactivate',
   authenticate,
   requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ body: reactivateTenantSchema }),
   SuperAdminController.reactivateTenant
 );
 
-export const superAdminRoutes = router;
+router.get(
+  '/tenants/:tenantId/subscription',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  SuperAdminController.getTenantSubscription
+);
 
+router.put(
+  '/tenants/:tenantId/subscription',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ body: adjustSubscriptionSchema }),
+  SuperAdminController.adjustTenantSubscription
+);
+
+// ============================================================================
+// 5. Platform Audit Logs
+// ============================================================================
+router.get(
+  '/audit-logs',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ query: listAuditLogsQuerySchema }),
+  SuperAdminController.listAuditLogs
+);
+
+// ============================================================================
+// 6. Operational Health Metrics
+// ============================================================================
+router.get(
+  '/health/metrics',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  SuperAdminController.getHealthMetrics
+);
+
+export const superAdminRoutes = router;

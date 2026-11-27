@@ -721,3 +721,6 @@ Confidential staff internal notes for customer service recovery.
 | `customer_payment_reminder_claims` | `{ tenantId: 1, invoiceId: 1, milestone: 1 }` | **Compound Unique** | Single-send guarantee across distributed workers |
 | `meter_readings` | `{ tenantId: 1, customerId: 1, readingDate: -1 }` | Compound | Customer meter reading history |
 | `meter_readings` | `{ tenantId: 1, status: 1 }` | Compound | Status-filtered meter reading lists |
+| `tenants` | `{ createdAt: -1 }` | Single Field | Reverse-chronological platform business listing |
+| `tenants` | `{ status: 1, createdAt: -1 }` | Compound | Fast status-filtered business listing |
+| `audit_logs` | `{ actorType: 1, createdAt: -1 }` | Compound | Platform audit log filtering by actorType |
