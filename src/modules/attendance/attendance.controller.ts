@@ -1,8 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import { AttendanceService } from './attendance.service';
 import { AttendanceQrService } from './attendanceQr.service';
+import { CustomerDeviceService } from './customerDevice.service';
+import { z } from 'zod';
 import { ResponseUtil } from '../../shared/utils/response';
 import {
+  validateQrSchema,
   createQrSchema,
   rotateQrSchema,
   checkInSchema,
@@ -85,6 +88,16 @@ export class AttendanceController {
   // ==========================================
   // Customer Attendance (Self-Service)
   // ==========================================
+
+  public static async validateQr(req: Request, res: Response, next: NextFunction) {
+    try {
+      const validated = validateQrSchema.parse(req.body);
+      const result = await AttendanceQrService.validateQrForCustomer(req.tenantId!, validated.qrToken);
+      return ResponseUtil.success(res, result, 'Attendance QR code is valid');
+    } catch (err) {
+      return next(err);
+    }
+  }
 
   public static async checkIn(req: Request, res: Response, next: NextFunction) {
     try {
@@ -266,6 +279,93 @@ export class AttendanceController {
         validated
       );
       return ResponseUtil.success(res, attendance, 'Attendance record voided successfully', 200);
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  // ==========================================
+  // Customer Device Management (Staff)
+  // ==========================================
+
+  public static async listDevices(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await CustomerDeviceService.listDevices(req.tenantId!, {
+        customerId: req.query.customerId as string | undefined,
+        status: req.query.status as string | undefined,
+        page: req.query.page ? Number(req.query.page) : 1,
+        limit: req.query.limit ? Number(req.query.limit) : 20
+      });
+      return ResponseUtil.success(res, result.devices, 'Customer devices retrieved successfully', 200, {
+        pagination: result.pagination
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  public static async issueDeviceEnrollmentCode(req: Request, res: Response, next: NextFunction) {
+    try {
+      const body = z
+        .object({
+          customerId: z.string().min(1),
+          replaceExisting: z.boolean().optional()
+        })
+        .parse(req.body);
+      const result = await CustomerDeviceService.issueEnrollmentCode(
+        req.tenantId!,
+        body.customerId,
+        req.user!._id,
+        body.replaceExisting ?? true
+      );
+      return ResponseUtil.success(res, result, 'Device enrollment code issued successfully', 201);
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  public static async blockDevice(req: Request, res: Response, next: NextFunction) {
+    try {
+      const body = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body);
+      const device = await CustomerDeviceService.updateDeviceStatus(
+        req.tenantId!,
+        req.params.id as string,
+        req.user!._id,
+        'BLOCKED',
+        body.reason
+      );
+      return ResponseUtil.success(res, device.toJSON(), 'Customer device blocked successfully');
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  public static async revokeDevice(req: Request, res: Response, next: NextFunction) {
+    try {
+      const body = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body);
+      const device = await CustomerDeviceService.updateDeviceStatus(
+        req.tenantId!,
+        req.params.id as string,
+        req.user!._id,
+        'REVOKED',
+        body.reason
+      );
+      return ResponseUtil.success(res, device.toJSON(), 'Customer device revoked successfully');
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  public static async rotateDevice(req: Request, res: Response, next: NextFunction) {
+    try {
+      const body = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body);
+      const result = await CustomerDeviceService.rotateDevice(
+        req.tenantId!,
+        req.params.id as string,
+        req.user!._id,
+        body.reason
+      );
+      return ResponseUtil.success(res, result, 'Device credential rotated and replacement code issued');
     } catch (err) {
       return next(err);
     }

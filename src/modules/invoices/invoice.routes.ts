@@ -33,6 +33,18 @@ invoiceRoutes.get(
 );
 
 invoiceRoutes.get(
+  '/customer/:customerId/summary',
+  requireRoles(
+    TenantRole.OWNER,
+    TenantRole.ADMIN,
+    TenantRole.MANAGER,
+    TenantRole.RECEPTIONIST,
+    TenantRole.ACCOUNTANT
+  ),
+  InvoiceController.getCustomerBillingSummary
+);
+
+invoiceRoutes.get(
   '/:id',
   requireRoles(
     TenantRole.OWNER,

@@ -9,6 +9,7 @@ export interface IAttendanceQr extends Document {
   code: string;
   tokenHash: string;
   status: AttendanceQrStatus;
+  mode: 'PRINTED' | 'DYNAMIC';
   expiresAt?: Date;
   rotatedAt?: Date;
   lastRotatedBy?: Types.ObjectId;
@@ -57,6 +58,11 @@ const attendanceQrSchema = new Schema<IAttendanceQr>(
       enum: Object.values(AttendanceQrStatus),
       default: AttendanceQrStatus.ACTIVE,
       index: true
+    },
+    mode: {
+      type: String,
+      enum: ['PRINTED', 'DYNAMIC'],
+      default: 'PRINTED'
     },
     expiresAt: {
       type: Date

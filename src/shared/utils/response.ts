@@ -10,6 +10,7 @@ export interface ApiResponseMeta {
     total: number;
     totalPages: number;
   };
+  summary?: Record<string, number>;
 }
 
 export interface ApiSuccessResponse<T> {

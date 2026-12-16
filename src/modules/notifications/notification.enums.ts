@@ -1,0 +1,59 @@
+export enum NotificationCategory {
+  MEMBERSHIP = 'MEMBERSHIP',
+  PAYMENT = 'PAYMENT',
+  INVOICE = 'INVOICE',
+  ATTENDANCE = 'ATTENDANCE',
+  CUSTOMER = 'CUSTOMER',
+  ELECTRICITY = 'ELECTRICITY',
+  REVIEW = 'REVIEW',
+  SUBSCRIPTION = 'SUBSCRIPTION',
+  SYSTEM = 'SYSTEM',
+  SECURITY = 'SECURITY'
+}
+
+export enum NotificationPriority {
+  LOW = 'LOW',
+  MEDIUM = 'MEDIUM',
+  HIGH = 'HIGH',
+  CRITICAL = 'CRITICAL'
+}
+
+export enum NotificationChannel {
+  IN_APP = 'IN_APP',
+  EMAIL = 'EMAIL',
+  WHATSAPP = 'WHATSAPP'
+}
+
+export enum NotificationDeliveryStatus {
+  PENDING = 'PENDING',
+  RETRYING = 'RETRYING',
+  SENT = 'SENT',
+  FAILED = 'FAILED',
+  SKIPPED = 'SKIPPED'
+}
+
+export enum NotificationRecipientType {
+  STAFF_USER = 'STAFF_USER',
+  CUSTOMER = 'CUSTOMER',
+  SUPER_ADMIN = 'SUPER_ADMIN'
+}
+
+export const NON_SUPPRESSIBLE_CATEGORIES = new Set<NotificationCategory>([
+  NotificationCategory.SECURITY
+]);
+
+export const NON_SUPPRESSIBLE_EVENT_TYPES = new Set<string>([
+  'TENANT_SUSPENDED',
+  'SUBSCRIPTION_EXPIRED',
+  'SUBSCRIPTION_PAYMENT_FAILED',
+  'PAYMENT_FAILED',
+  'REFUND_FAILED',
+  'SECURITY_REPEATED_FAILURES',
+  'SUSPICIOUS_ATTENDANCE_ACTIVITY'
+]);
+
+export const ROUTINE_ATTENDANCE_EVENT_TYPES = new Set<string>([
+  'ATTENDANCE_CHECK_IN',
+  'ATTENDANCE_CHECK_OUT'
+]);
+

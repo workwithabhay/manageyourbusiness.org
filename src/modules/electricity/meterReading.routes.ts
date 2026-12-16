@@ -43,6 +43,18 @@ meterReadingRoutes.get(
   MeterReadingController.listReadings
 );
 
+// Analytics: OWNER, ADMIN, MANAGER, ACCOUNTANT
+meterReadingRoutes.get(
+  '/analytics',
+  requireRoles(
+    TenantRole.OWNER,
+    TenantRole.ADMIN,
+    TenantRole.MANAGER,
+    TenantRole.ACCOUNTANT
+  ),
+  MeterReadingController.getAnalytics
+);
+
 // Get meter reading by ID
 meterReadingRoutes.get(
   '/:id',
@@ -54,6 +66,13 @@ meterReadingRoutes.get(
     TenantRole.ACCOUNTANT
   ),
   MeterReadingController.getReadingById
+);
+
+// Correct meter reading: OWNER, ADMIN, MANAGER
+meterReadingRoutes.patch(
+  '/:id/correct',
+  requireRoles(TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER),
+  MeterReadingController.correctReading
 );
 
 // Confirm meter reading: OWNER, ADMIN, MANAGER

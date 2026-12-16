@@ -45,6 +45,8 @@ export interface IAttendance extends Document {
   branchId: Types.ObjectId;
   customerId: Types.ObjectId;
   membershipId?: Types.ObjectId;
+  deviceId?: Types.ObjectId;
+  qrId?: Types.ObjectId;
   attendanceDate: string; // YYYY-MM-DD
   checkedInAt: Date;
   checkedOutAt?: Date;
@@ -56,6 +58,7 @@ export interface IAttendance extends Document {
   checkInLocation?: ILocationCoords;
   checkOutLocation?: ILocationCoords;
   manualCorrection?: IManualCorrectionRecord;
+  correctionHistory?: IManualCorrectionRecord[];
   manualOverride?: IManualOverrideRecord;
   voidDetails?: IAttendanceVoidDetails;
   idempotencyKey?: string;
@@ -143,6 +146,15 @@ const attendanceSchema = new Schema<IAttendance>(
       type: Schema.Types.ObjectId,
       ref: 'CustomerMembership'
     },
+    deviceId: {
+      type: Schema.Types.ObjectId,
+      ref: 'CustomerDevice',
+      index: true
+    },
+    qrId: {
+      type: Schema.Types.ObjectId,
+      ref: 'AttendanceQr'
+    },
     attendanceDate: {
       type: String,
       required: true,
@@ -186,6 +198,10 @@ const attendanceSchema = new Schema<IAttendance>(
     },
     manualCorrection: {
       type: manualCorrectionSchema
+    },
+    correctionHistory: {
+      type: [manualCorrectionSchema],
+      default: []
     },
     manualOverride: {
       type: manualOverrideSchema

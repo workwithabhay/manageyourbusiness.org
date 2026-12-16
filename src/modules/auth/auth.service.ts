@@ -16,8 +16,13 @@ import { SubscriptionEventModel } from '../subscriptions/subscriptionEvent.model
 import { PendingRegistrationModel } from './pendingRegistration.model';
 import { OtpVerificationModel } from './otpVerification.model';
 import { UserModel } from '../users/user.model';
-import { TenantRole } from '../../shared/enums/roles.enum';
+import { PlatformRole, TenantRole } from '../../shared/enums/roles.enum';
 import { TenantStatus } from '../../shared/enums/tenantStatus.enum';
+import { NotificationService } from '../notifications/notification.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
 import { PlanType, SubscriptionStatus } from '../../shared/enums/subscriptionStatus.enum';
 import {
   AppError,
@@ -439,6 +444,19 @@ export class AuthService {
       userAgent: metadata.userAgent
     });
 
+    void NotificationService.trigger({
+      category: NotificationCategory.SYSTEM,
+      eventType: 'NEW_TENANT_REGISTERED',
+      priority: NotificationPriority.MEDIUM,
+      title: `New Business Registered: ${tenant.name}`,
+      message: `${user.name} (${tenant.category}) completed onboarding for ${tenant.name}.`,
+      actionUrl: '/super-admin',
+      entityType: 'Tenant',
+      entityId: tenant._id.toString(),
+      idempotencyKey: `sa_new_tenant_${tenant._id.toString()}`,
+      target: { type: 'SUPER_ADMIN' }
+    });
+
     return {
       user: {
         id: user._id,
@@ -813,7 +831,7 @@ export class AuthService {
 
     await AuthRepository.rotateSessionToken(session._id, newHash, tokenHash);
 
-    // Get current role if tenant membership exists
+    // Get current role if tenant membership exists, or preserve SUPER_ADMIN platform role
     let role: string | undefined;
     if (session.tenantId) {
       const membership = await TenantMembershipModel.findOne({
@@ -822,6 +840,8 @@ export class AuthService {
         status: 'ACTIVE'
       });
       role = membership?.role;
+    } else if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      role = PlatformRole.SUPER_ADMIN;
     }
 
     const newAccessToken = JwtUtil.signAccessToken({

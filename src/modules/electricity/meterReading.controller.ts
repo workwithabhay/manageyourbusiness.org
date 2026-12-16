@@ -1,7 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import { MeterReadingService } from './meterReading.service';
 import { ResponseUtil } from '../../shared/utils/response';
-import { recordMeterReadingSchema, listMeterReadingsQuerySchema } from './meterReading.validation';
+import {
+  recordMeterReadingSchema,
+  correctMeterReadingSchema,
+  listMeterReadingsQuerySchema
+} from './meterReading.validation';
 
 export class MeterReadingController {
   public static async recordReading(req: Request, res: Response, next: NextFunction) {
@@ -71,6 +75,30 @@ export class MeterReadingController {
         req.params.id as string
       );
       return ResponseUtil.success(res, reading, 'Meter reading retrieved successfully');
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  public static async correctReading(req: Request, res: Response, next: NextFunction) {
+    try {
+      const validated = correctMeterReadingSchema.parse(req.body);
+      const reading = await MeterReadingService.correctReading(
+        req.tenantId!,
+        req.params.id as string,
+        req.user!._id,
+        validated
+      );
+      return ResponseUtil.success(res, reading, 'Meter reading corrected successfully');
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  public static async getAnalytics(req: Request, res: Response, next: NextFunction) {
+    try {
+      const analytics = await MeterReadingService.getAnalytics(req.tenantId!);
+      return ResponseUtil.success(res, analytics, 'Electricity billing analytics retrieved successfully');
     } catch (err) {
       return next(err);
     }

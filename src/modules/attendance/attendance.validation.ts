@@ -4,32 +4,44 @@ import { AttendanceStatus, AttendanceMethod } from '../../shared/enums/attendanc
 export const createQrSchema = z.object({
   branchId: z.string().min(1, 'Branch ID is required'),
   name: z.string().trim().min(2, 'QR location name must be at least 2 characters').max(100).optional(),
+  mode: z.enum(['PRINTED', 'DYNAMIC']).optional(),
   expiresAt: z.string().datetime().optional()
 });
 
 export const rotateQrSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
+  mode: z.enum(['PRINTED', 'DYNAMIC']).optional(),
   expiresAt: z.string().datetime().optional()
+});
+
+export const validateQrSchema = z.object({
+  qrToken: z.string().trim().min(10, 'Valid QR token is required')
 });
 
 export const checkInSchema = z.object({
   qrToken: z.string().trim().min(10, 'Valid QR token is required'),
-  latitude: z.number().min(-90).max(90, 'Latitude must be between -90 and 90 degrees'),
-  longitude: z.number().min(-180).max(180, 'Longitude must be between -180 and 180 degrees'),
-  accuracy: z.number().min(0, 'Accuracy must be a non-negative number'),
+  latitude: z.number().min(-90).max(90, 'Latitude must be between -90 and 90 degrees').optional(),
+  longitude: z.number().min(-180).max(180, 'Longitude must be between -180 and 180 degrees').optional(),
+  accuracy: z.number().min(0, 'Accuracy must be a non-negative number').optional(),
   deviceTimestamp: z.string().optional(),
   idempotencyKey: z.string().trim().min(1).max(100).optional(),
   customerId: z.string().optional()
-});
+}).refine(
+  (data) => (data.latitude === undefined) === (data.longitude === undefined),
+  { message: 'Both latitude and longitude must be provided together.', path: ['latitude'] }
+);
 
 export const checkOutSchema = z.object({
   qrToken: z.string().trim().min(10, 'Valid QR token is required'),
-  latitude: z.number().min(-90).max(90, 'Latitude must be between -90 and 90 degrees'),
-  longitude: z.number().min(-180).max(180, 'Longitude must be between -180 and 180 degrees'),
-  accuracy: z.number().min(0, 'Accuracy must be a non-negative number'),
+  latitude: z.number().min(-90).max(90, 'Latitude must be between -90 and 90 degrees').optional(),
+  longitude: z.number().min(-180).max(180, 'Longitude must be between -180 and 180 degrees').optional(),
+  accuracy: z.number().min(0, 'Accuracy must be a non-negative number').optional(),
   idempotencyKey: z.string().trim().min(1).max(100).optional(),
   customerId: z.string().optional()
-});
+}).refine(
+  (data) => (data.latitude === undefined) === (data.longitude === undefined),
+  { message: 'Both latitude and longitude must be provided together.', path: ['latitude'] }
+);
 
 export const manualAttendanceSchema = z.object({
   customerId: z.string().min(1, 'Customer ID is required'),
@@ -58,6 +70,7 @@ export const voidAttendanceSchema = z.object({
 export const attendanceQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  search: z.string().trim().max(100).optional(),
   customerId: z.string().optional(),
   branchId: z.string().optional(),
   startDate: z.string().optional(),
@@ -72,6 +85,7 @@ export const reportsQuerySchema = z.object({
   endDate: z.string().optional()
 });
 
+export type ValidateQrInput = z.infer<typeof validateQrSchema>;
 export type CreateQrInput = z.infer<typeof createQrSchema>;
 export type RotateQrInput = z.infer<typeof rotateQrSchema>;
 export type CheckInInput = z.infer<typeof checkInSchema>;

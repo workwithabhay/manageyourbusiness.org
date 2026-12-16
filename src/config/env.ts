@@ -10,6 +10,17 @@ if (nodeEnv === 'test') {
   dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 }
 
+const booleanEnv = (defaultValue: boolean) =>
+  z.preprocess((val) => {
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'string') {
+      const normalized = val.trim().toLowerCase();
+      if (normalized === 'true' || normalized === '1' || normalized === 'yes') return true;
+      if (normalized === 'false' || normalized === '0' || normalized === 'no' || normalized === '') return false;
+    }
+    return val;
+  }, z.boolean().default(defaultValue));
+
 const baseEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(5000),
@@ -36,7 +47,7 @@ const baseEnvSchema = z.object({
   EMAIL_PROVIDER: z.enum(['gmail', 'zepto', 'mock']).default('gmail'),
   SMTP_HOST: z.string().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().default(587),
-  SMTP_SECURE: z.coerce.boolean().default(false),
+  SMTP_SECURE: booleanEnv(false),
   SMTP_USER: z.string().default('user@gmail.com'),
   SMTP_PASSWORD: z.string().default('password'),
   SMTP_FROM_EMAIL: z.string().email().default('no-reply@mbackend.com'),
@@ -49,11 +60,16 @@ const baseEnvSchema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   COOKIE_SECRET: z.string().min(16).default('development-cookie-secret-min-16-chars'),
   COOKIE_DOMAIN: z.string().default('localhost'),
-  COOKIE_SECURE: z.coerce.boolean().default(false),
+  COOKIE_SECURE: booleanEnv(false),
 
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+
+  PRIVATE_STORAGE_DIR: z.string().default(path.resolve(process.cwd(), 'storage/private')),
+  PAYMENT_PROOF_MAX_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024),
+  PAYMENT_LINK_EXPIRY_HOURS: z.coerce.number().int().positive().default(168),
+  MEDIA_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().positive().default(300),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info')
 });

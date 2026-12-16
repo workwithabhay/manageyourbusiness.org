@@ -152,3 +152,32 @@ The project is structured into 7 distinct commercial-grade phases:
   - Administrative Session Revocation (`POST /api/v1/super-admin/auth/sessions/:sessionId/revoke`) immediately invalidating compromised sessions.
   - Operational Observability & Resilience: Liveness probe (`/health/live`), readiness probe (`/health/ready`), detailed system metrics (`/api/v1/super-admin/health/metrics`), graceful shutdown on `SIGTERM`/`SIGINT`, and process crash monitors (`unhandledRejection`, `uncaughtException`).
   - Dedicated database indexes on `TenantModel` (`{ createdAt: -1 }`, `{ status: 1, createdAt: -1 }`) and `AuditLogModel` (`{ actorType: 1, createdAt: -1 }`).
+
+---
+
+## Feature Extension: Centralized Notifications & Alerts System
+- **Status**: `COMPLETED — VERIFIED`
+- **Completed On**: 2026-12-14
+- **Verification**:
+  - Backend: Notification unit & integration suites (`tests/unit/notificationLogic.test.ts`, `tests/integration/notificationsLifecycle.test.ts`, plus full Vitest suite) + `npm run build` (`tsc`).
+  - Frontend: `npm run test:unit` (`31/31`), `npx tsc --noEmit`, `npx eslint`, `npm run build`, and Playwright E2E suite (`25/25` specs passing, including `e2e/notifications.spec.ts` and `e2e/notifications-tenant-isolation.spec.ts`).
+- **Key Modules Delivered**:
+  - **Core Notification Models (`src/modules/notifications/`)**: `NotificationModel`, `NotificationPreferenceModel`, `NotificationDeliveryModel` with partial unique idempotency indexes, TTL retention cleanup, sensitive-metadata stripping, and safe internal `actionUrl` validation.
+  - **Multi-Channel Dispatcher (`notification.channel.ts`, `notificationTemplate.ts`)**: In-App alerts, Email dispatch via existing `EmailService` with exponential backoff retries (`attempts/maxAttempts`), and future-ready `IWhatsAppProvider` adapter interface without fake delivery.
+  - **Business Event Hooks**: Non-blocking, idempotent notifications triggered across Memberships, Payments/Razorpay & Refunds, Invoices, Attendance (manual, QR, and passwordless device scan), Customers (manual & public registration), Electricity & Sub-meters, Reviews & Feedback, and Super Admin governance (onboarding, suspension, reactivation).
+  - **Distributed Reminder Scheduler (`NotificationReminderJob`)**: Integrated into `BackgroundScheduler` with `DistributedLock` for membership expiry warnings (7d/3d/1d/0d/expired), overdue invoices/electricity bills, >16h open attendance sessions, >48h unresolved feedback, trial/subscription warnings, and email retry queue processing.
+  - **Isolation & Preferences**: Strict separation of `STAFF_USER`, `CUSTOMER`, and `SUPER_ADMIN` inboxes; RBAC enforcement on `TENANT_DEFAULT` business preferences (`routineAttendanceAlertsEnabled` toggle); critical/security alerts (`SECURITY`, `TENANT_SUSPENDED`, `SUBSCRIPTION_EXPIRED`, `PAYMENT_FAILED`, `REFUND_FAILED`) locked non-suppressible.
+  - **Frontend Integration**: Live topbar bell badge + `Notification4` drawer, `/notifications` history page (tabs, category/priority/branch/search filters, pagination, mark read, dismiss), and `Settings → Notifications` preferences & owner email delivery retry panel.
+
+## Feature Extension: Manual UPI Payment Collection & Verification System
+
+- **Tenant & Branch UPI Configuration (`paymentMethod.model.ts`, `paymentMethod.service.ts`)**:
+  - Supports business-wide default and branch-specific Manual UPI configurations with strict VPA validation (`upi.util.ts`), payee display name, instructions, active status, and `DYNAMIC` / `STATIC` / `BOTH` QR modes.
+  - Generates standard NPCI `upi://pay?pa=...&pn=...&am=...&cu=INR&tn=...` URIs directly from integer paise invoice balances without floating-point drift, alongside private static QR uploads.
+- **Automated Payment Requests & Public Checkout (`/api/v1/payment-requests`, `/api/v1/public/payment/:token`)**:
+  - Automatically generates cryptographically random 32-byte tokens stored only as SHA-256 `tokenHash` upon membership assignment/renewal/period billing, custom charge creation, and electricity invoice issuance (when active UPI config exists), and embeds payment links into `CustomerPaymentReminderJob` emails.
+  - Mobile-first unauthenticated portal `/pay/[token]` presents exact payable invoice totals, QR code, Copy UPI ID, PhonePe/Google Pay/Paytm/BHIM deep links, step-by-step instructions, screenshot proof submission (`PNG`/`JPEG`/`WebP` up to 5MB), and rejection resubmission on the same active link.
+- **Private Storage, Security & Staff Verification (`/api/v1/payment-proofs`)**:
+  - Zero-dependency streaming multipart upload parser (`multipartImageParser.ts`) with magic-byte validation, randomized UUID keys inside `PRIVATE_STORAGE_DIR`, path-traversal protection, and short-lived HMAC-SHA256 signed media URLs (`Cross-Origin-Resource-Policy: cross-origin`).
+  - Pending Verification queue (`Payments → Pending Verification` & `/payments/pending-verification`), zoomable proof inspection modal, atomic proof approval (`Approve` -> `PaymentService.recordManualPayment` ledger + receipt + partial/full invoice settlement), `Reject` with required reason, and `Under Review`, plus 4 dedicated transactional HTML email templates (`manualPaymentTemplates.ts`) and immutable audit logs.
+

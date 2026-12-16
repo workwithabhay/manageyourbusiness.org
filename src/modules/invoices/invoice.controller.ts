@@ -16,6 +16,18 @@ export class InvoiceController {
     }
   }
 
+  public static async getCustomerBillingSummary(req: Request, res: Response, next: NextFunction) {
+    try {
+      const summary = await InvoiceService.getCustomerBillingSummary(
+        req.tenantId!,
+        req.params.customerId as string
+      );
+      return ResponseUtil.success(res, summary, 'Customer billing summary retrieved successfully');
+    } catch (err) {
+      return next(err);
+    }
+  }
+
   public static async getInvoiceById(req: Request, res: Response, next: NextFunction) {
     try {
       const invoice = await InvoiceService.getInvoiceById(

@@ -25,6 +25,12 @@ import {
 import { ErrorCodes } from '../../shared/errors/errorCodes';
 import { AuditService } from '../../shared/audit/audit.service';
 import { IUser } from '../users/user.model';
+import { NotificationService } from '../notifications/notification.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
+import { TenantRole } from '../../shared/enums/roles.enum';
 import {
   CheckInInput,
   CheckOutInput,
@@ -302,6 +308,7 @@ export class AttendanceService {
     );
 
     // 6. Geolocation Verification
+    const hasCoords = typeof input.latitude === 'number' && typeof input.longitude === 'number';
     const geoResult = GeolocationUtil.validateGeofence(
       branch.geofence || {},
       {
@@ -333,11 +340,15 @@ export class AttendanceService {
           status: geoResult.status,
           reason: geoResult.reason
         },
-        checkInLocation: {
-          latitude: input.latitude,
-          longitude: input.longitude,
-          accuracy: input.accuracy
-        },
+        ...(hasCoords
+          ? {
+              checkInLocation: {
+                latitude: input.latitude!,
+                longitude: input.longitude!,
+                accuracy: input.accuracy
+              }
+            }
+          : {}),
         idempotencyKey: input.idempotencyKey ? input.idempotencyKey.trim() : undefined,
         createdBy: user._id,
         updatedBy: user._id
@@ -363,6 +374,24 @@ export class AttendanceService {
       const populated = await AttendanceModel.findById(attendance._id)
         .populate('branchId', 'name isDefault address geofence')
         .populate('customerId', 'fullName customerCode phone email');
+
+      void NotificationService.trigger({
+        tenantId: tId,
+        branchId: branch._id,
+        category: NotificationCategory.ATTENDANCE,
+        eventType: 'ATTENDANCE_CHECK_IN',
+        priority: NotificationPriority.LOW,
+        title: `Check-In: ${customer.fullName}`,
+        message: `${customer.fullName} checked in at ${branch.name}.`,
+        actionUrl: '/attendance',
+        entityType: 'Attendance',
+        entityId: attendance._id.toString(),
+        idempotencyKey: `att_in_${attendance._id.toString()}`,
+        target: {
+          type: 'TENANT_STAFF',
+          roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.RECEPTIONIST]
+        }
+      });
 
       return populated!;
     } catch (err: any) {
@@ -449,6 +478,7 @@ export class AttendanceService {
     }
 
     // 3. Validate Geolocation for Check-out
+    const hasCoords = typeof input.latitude === 'number' && typeof input.longitude === 'number';
     GeolocationUtil.validateGeofence(
       branch.geofence || {},
       {
@@ -470,6 +500,13 @@ export class AttendanceService {
       throw new NotFoundError(
         'No open attendance session found to check out.',
         ErrorCodes.ATTENDANCE_NO_OPEN_SESSION
+      );
+    }
+
+    // Verify session belongs to the same branch
+    if (!openSession.branchId.equals(branch._id)) {
+      throw new ValidationError(
+        'Your active check-in session is at a different branch. Please scan that branch QR or ask staff to close the session.'
       );
     }
 
@@ -500,11 +537,15 @@ export class AttendanceService {
           checkedOutAt,
           durationSeconds,
           checkOutMethod: AttendanceMethod.QR,
-          checkOutLocation: {
-            latitude: input.latitude,
-            longitude: input.longitude,
-            accuracy: input.accuracy
-          },
+          ...(hasCoords
+            ? {
+                checkOutLocation: {
+                  latitude: input.latitude!,
+                  longitude: input.longitude!,
+                  accuracy: input.accuracy
+                }
+              }
+            : {}),
           checkOutIdempotencyKey: input.idempotencyKey ? input.idempotencyKey.trim() : undefined,
           updatedBy: user._id
         }
@@ -554,6 +595,24 @@ export class AttendanceService {
         customerCode: customer.customerCode,
         branchId: branch._id.toString(),
         durationSeconds
+      }
+    });
+
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: branch._id,
+      category: NotificationCategory.ATTENDANCE,
+      eventType: 'ATTENDANCE_CHECK_OUT',
+      priority: NotificationPriority.LOW,
+      title: `Check-Out: ${customer.fullName}`,
+      message: `${customer.fullName} checked out at ${branch.name}.`,
+      actionUrl: '/attendance',
+      entityType: 'Attendance',
+      entityId: updated._id.toString(),
+      idempotencyKey: `att_out_${updated._id.toString()}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.RECEPTIONIST]
       }
     });
 
@@ -705,6 +764,19 @@ export class AttendanceService {
 
     if (query.customerId && Types.ObjectId.isValid(query.customerId)) {
       filter.customerId = new Types.ObjectId(query.customerId);
+    } else if (query.search && query.search.trim()) {
+      const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      const matchingCustomers = await CustomerModel.find({
+        tenantId: tId,
+        $or: [
+          { fullName: regex },
+          { phone: regex },
+          { customerCode: regex },
+          { email: regex }
+        ]
+      }).select('_id');
+      filter.customerId = { $in: matchingCustomers.map((c) => c._id) };
     }
 
     if (query.branchId && Types.ObjectId.isValid(query.branchId)) {
@@ -805,7 +877,7 @@ export class AttendanceService {
       if (query.endDate) (match.attendanceDate as any).$lte = query.endDate;
     }
 
-    const [summaryResult, dailyBreakdown, branchBreakdown, openCount] = await Promise.all([
+    const [summaryResult, dailyBreakdown, branchBreakdown, openCount, repeatResult, incompleteCount] = await Promise.all([
       // Overall Metrics
       AttendanceModel.aggregate([
         { $match: match },
@@ -884,6 +956,22 @@ export class AttendanceService {
         tenantId: tId,
         status: AttendanceStatus.OPEN,
         ...(query.branchId && Types.ObjectId.isValid(query.branchId) ? { branchId: new Types.ObjectId(query.branchId) } : {})
+      }),
+
+      // Repeat Visitors (customers with >= 2 visits in range)
+      AttendanceModel.aggregate([
+        { $match: match },
+        { $group: { _id: '$customerId', visits: { $sum: 1 } } },
+        { $match: { visits: { $gte: 2 } } },
+        { $count: 'repeatVisitors' }
+      ]),
+
+      // Incomplete Sessions (OPEN sessions from before today in UTC/IST)
+      AttendanceModel.countDocuments({
+        tenantId: tId,
+        status: AttendanceStatus.OPEN,
+        attendanceDate: { $lt: this.formatAttendanceDate(new Date()) },
+        ...(query.branchId && Types.ObjectId.isValid(query.branchId) ? { branchId: new Types.ObjectId(query.branchId) } : {})
       })
     ]);
 
@@ -903,7 +991,9 @@ export class AttendanceService {
     return {
       totalCheckIns,
       uniqueCustomers,
+      repeatVisitors: repeatResult[0]?.repeatVisitors || 0,
       currentlyInside: openCount,
+      incompleteSessions: incompleteCount,
       averageDurationMinutes: Math.round(averageDurationSeconds / 60),
       averageDurationSeconds,
       dailyBreakdown,
@@ -1086,6 +1176,24 @@ export class AttendanceService {
       }
     });
 
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: attendance.branchId,
+      category: NotificationCategory.ATTENDANCE,
+      eventType: 'ATTENDANCE_MANUALLY_CLOSED',
+      priority: NotificationPriority.MEDIUM,
+      title: `Attendance Session Manually Closed`,
+      message: `An open attendance session was closed by staff (${input.reason}).`,
+      actionUrl: '/attendance',
+      entityType: 'Attendance',
+      entityId: attendance._id.toString(),
+      idempotencyKey: `att_close_${attendance._id.toString()}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER]
+      }
+    });
+
     return attendance;
   }
 
@@ -1128,6 +1236,11 @@ export class AttendanceService {
 
     if (input.checkedInAt) {
       attendance.checkedInAt = new Date(input.checkedInAt);
+      const tenant = await TenantModel.findById(tId);
+      attendance.attendanceDate = this.formatAttendanceDate(
+        attendance.checkedInAt,
+        tenant?.address?.timezone || 'Asia/Kolkata'
+      );
     }
 
     if (input.checkedOutAt) {
@@ -1147,12 +1260,14 @@ export class AttendanceService {
       }
     }
 
-    attendance.manualCorrection = {
+    const correctionRecord = {
       correctedAt: new Date(),
       correctedBy: userId,
       previousValues,
       reason: input.reason
     };
+    attendance.manualCorrection = correctionRecord;
+    attendance.correctionHistory = [...(attendance.correctionHistory || []), correctionRecord];
     attendance.updatedBy = userId;
     await attendance.save();
 
@@ -1172,6 +1287,23 @@ export class AttendanceService {
           status: attendance.status
         },
         reason: input.reason
+      }
+    });
+
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: attendance.branchId,
+      category: NotificationCategory.ATTENDANCE,
+      eventType: 'ATTENDANCE_CORRECTED',
+      priority: NotificationPriority.MEDIUM,
+      title: `Attendance Record Corrected`,
+      message: `Attendance timestamps were updated by staff (${input.reason}).`,
+      actionUrl: '/attendance',
+      entityType: 'Attendance',
+      entityId: attendance._id.toString(),
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER]
       }
     });
 

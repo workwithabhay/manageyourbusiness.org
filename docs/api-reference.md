@@ -953,4 +953,99 @@ Confirm draft meter reading.
 Convert confirmed meter reading into official customer invoice.
 - **Middleware**: `requireRoles(OWNER, ADMIN, ACCOUNTANT)`
 
+---
+
+## Manual UPI Payment Collection & Verification Endpoints
+
+### `GET /api/v1/payment-methods`
+List configured tenant-default and branch-specific Manual UPI payment methods (`includeInactive`, `branchId`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `GET /api/v1/payment-methods/:id`
+Retrieve a single payment method configuration with a short-lived signed static QR view URL (when uploaded).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `GET /api/v1/payment-methods/:id/static-qr`
+Stream the private static UPI QR image for an authorized tenant user (`Cross-Origin-Resource-Policy: cross-origin`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `POST /api/v1/payment-methods`
+Create a Manual UPI payment configuration for tenant default (`branchId: null`) or a specific branch (`branchId`). Supports `qrMode` (`DYNAMIC` | `STATIC` | `BOTH`) and `replaceExistingActive`.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`
+- **Request Body**: `{ "branchId": null, "methodType": "MANUAL_UPI", "upiId": "gym@okaxis", "displayName": "ABC Fitness", "businessName": "ABC Fitness Centre", "qrMode": "DYNAMIC", "instructions": "...", "isActive": true, "replaceExistingActive": false }`
+
+### `PATCH /api/v1/payment-methods/:id`
+Update UPI VPA, display name, QR mode, instructions, branch scope, or active flag.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`
+
+### `POST /api/v1/payment-methods/:id/qr-image`
+Upload or replace a static UPI QR image (`multipart/form-data`, fields: `qrImage` / `file` / `image` / `screenshot`, PNG/JPEG/WebP up to `PAYMENT_PROOF_MAX_BYTES`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`
+
+### `POST /api/v1/payment-methods/:id/deactivate`
+Deactivate an existing Manual UPI payment method safely (historical snapshots on existing requests remain intact).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`
+
+---
+
+### `GET /api/v1/payment-requests`
+List customer payment requests with status, branch, customer, invoice filters and pagination.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `GET /api/v1/payment-requests/:id`
+Retrieve payment request metadata and latest associated proofs.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `POST /api/v1/payment-requests`
+Generate (or rotate) a secure SHA-256 hashed customer payment link for a payable invoice and optionally dispatch the Payment Request email (`{ "invoiceId", "branchId?", "sendEmail?", "rotateIfActive?", "expiresInHours?", "idempotencyKey?" }`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `POST /api/v1/payment-requests/:id/resend`
+Resend the payment link email (`sendEmail`, `rotateToken`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `POST /api/v1/payment-requests/:id/cancel`
+Cancel an unpaid payment request link (`CANCELLED`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER)`
+
+---
+
+### `GET /api/v1/payment-proofs`
+List submitted customer payment proofs (`status`, `customerId`, `invoiceId`, `branchId`, `search`, `page`, `limit`) with summary counts (`pendingCount`, `underReviewCount`, `approvedCount`, `rejectedCount`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `GET /api/v1/payment-proofs/:id`
+Retrieve full proof details, invoice outstanding summary, and short-lived HMAC signed screenshot URL.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `GET /api/v1/payment-proofs/:id/screenshot`
+Stream the stored payment proof image directly for authorized staff (`Cross-Origin-Resource-Policy: cross-origin`).
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT)`
+
+### `POST /api/v1/payment-proofs/:id/under-review`
+Mark a submitted proof as `UNDER_REVIEW` with optional staff notes.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, ACCOUNTANT)`
+
+### `POST /api/v1/payment-proofs/:id/approve`
+Atomically verify and approve a proof (`verifiedAmountPaise` <= invoice outstanding paise, optional `utrReference`, `notes`, `idempotencyKey`), recording an official payment via `PaymentService.recordManualPayment` and updating invoice/request state. Supports partial payments.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, ACCOUNTANT)`
+
+### `POST /api/v1/payment-proofs/:id/reject`
+Reject a proof with mandatory `reason` (`min: 3`). Keeps the parent `CustomerPaymentRequest` active so the customer can resubmit corrected proof without losing the link.
+- **Middleware**: `requireRoles(OWNER, ADMIN, MANAGER, ACCOUNTANT)`
+
+---
+
+### `GET /api/v1/public/payment/:token`
+Public unauthenticated endpoint validating the SHA-256 hashed payment token and returning safe invoice totals, business/branch UPI details, NPCI `upi://pay` URI, short-lived signed static QR URL (if configured), current proof state, and rejection feedback. Rate-limited via `publicPaymentRateLimiter`.
+
+### `POST /api/v1/public/payment/:token/proof`
+Public multipart proof submission (`screenshot` file + optional `submittedAmountPaise`, `utrReference`, `customerNote`, `idempotencyKey`). Rate-limited via `publicPaymentProofUploadRateLimiter`.
+
+### `POST /api/v1/public/payment/:token/proof/:proofId/resubmit`
+Public multipart resubmission after a `REJECTED` proof. Rate-limited via `publicPaymentProofUploadRateLimiter`.
+
+### `GET /api/v1/public/payment/media/:signedToken`
+Serves private static QR or proof images via short-lived HMAC-SHA256 signed tokens (`MEDIA_SIGNED_URL_TTL_SECONDS`, `Cross-Origin-Resource-Policy: cross-origin`).
+
 

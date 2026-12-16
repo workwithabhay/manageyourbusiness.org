@@ -10,7 +10,9 @@ import { DatabaseConnection } from '../../config/database';
 import {
   platformAnalyticsQuerySchema,
   listBusinessesQuerySchema,
-  listAuditLogsQuerySchema
+  listAuditLogsQuerySchema,
+  listSubscriptionsQuerySchema,
+  listPaymentsQuerySchema
 } from './superAdmin.validation';
 
 export class SuperAdminController {
@@ -278,6 +280,45 @@ export class SuperAdminController {
         'Platform health metrics retrieved successfully',
         200
       );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async listSessions(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const sessions = await SuperAdminService.listAdminSessions(req.user!._id.toString());
+      ResponseUtil.success(res, sessions, 'Super Admin sessions retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async listSubscriptions(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query = listSubscriptionsQuerySchema.parse(req.query);
+      const result = await SuperAdminService.listSubscriptions(query);
+      ResponseUtil.success(res, result, 'Subscriptions retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getSubscriptionHistory(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const tenantId = String(req.params.tenantId);
+      const events = await SuperAdminService.getSubscriptionHistory(tenantId);
+      ResponseUtil.success(res, events, 'Subscription history retrieved successfully', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getPaymentsOverview(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query = listPaymentsQuerySchema.parse(req.query);
+      const result = await SuperAdminService.getPaymentsOverview(query);
+      ResponseUtil.success(res, result, 'Payments overview retrieved successfully', 200);
     } catch (error) {
       next(error);
     }

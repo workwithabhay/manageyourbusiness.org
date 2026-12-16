@@ -7,6 +7,14 @@ import { ListInvoicesQueryInput, VoidInvoiceInput } from './invoice.validation';
 import { InvoiceStatus } from '../../shared/enums/invoice.enum';
 import { NotFoundError, ValidationError } from '../../shared/errors/appError';
 import { ErrorCodes } from '../../shared/errors/errorCodes';
+import { NotificationService } from '../notifications/notification.service';
+import { CustomerPaymentRequestModel } from '../payments/customerPaymentRequest.model';
+import { PaymentRequestStatus } from '../../shared/enums/payment.enum';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
+import { TenantRole } from '../../shared/enums/roles.enum';
 
 export interface ICreateInvoiceInput {
   customerId: Types.ObjectId;
@@ -154,7 +162,41 @@ export class InvoiceService {
       session ? { session } : {}
     );
 
-    return invoiceDocs[0];
+    const created = invoiceDocs[0];
+    if (!session && !input.membershipId) {
+      const amountStr = NotificationService.formatInrFromPaise(created.totalAmount);
+      void NotificationService.trigger({
+        tenantId: tId,
+        category: NotificationCategory.INVOICE,
+        eventType: 'INVOICE_GENERATED',
+        priority: NotificationPriority.MEDIUM,
+        title: `Invoice Generated: ${created.invoiceNumber}`,
+        message: `Invoice ${created.invoiceNumber} (${amountStr}) has been issued for ${customerSnapshot.fullName}.`,
+        actionUrl: '/invoices',
+        entityType: 'Invoice',
+        entityId: created._id.toString(),
+        idempotencyKey: `inv_gen_staff_${created._id.toString()}`,
+        target: {
+          type: 'TENANT_STAFF',
+          roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.ACCOUNTANT]
+        }
+      });
+      void NotificationService.trigger({
+        tenantId: tId,
+        category: NotificationCategory.INVOICE,
+        eventType: 'INVOICE_GENERATED',
+        priority: NotificationPriority.MEDIUM,
+        title: `New Invoice ${created.invoiceNumber}`,
+        message: `A new invoice ${created.invoiceNumber} for ${amountStr} has been issued.`,
+        actionUrl: '/invoices',
+        entityType: 'Invoice',
+        entityId: created._id.toString(),
+        idempotencyKey: `inv_gen_cust_${created._id.toString()}`,
+        target: { type: 'CUSTOMER', customerId: input.customerId }
+      });
+    }
+
+    return created;
   }
 
   /**
@@ -240,6 +282,74 @@ export class InvoiceService {
   }
 
   /**
+   * Authoritative customer billing & outstanding balance summary (excludes VOID invoices).
+   */
+  public static async getCustomerBillingSummary(
+    tenantId: string | Types.ObjectId,
+    customerId: string
+  ) {
+    if (!Types.ObjectId.isValid(customerId)) {
+      throw new ValidationError('Invalid customer ID format.');
+    }
+
+    const tId = new Types.ObjectId(tenantId.toString());
+    const cId = new Types.ObjectId(customerId);
+
+    const customer = await CustomerModel.findOne({ _id: cId, tenantId: tId }).select('_id');
+    if (!customer) {
+      throw new NotFoundError('Customer not found.', ErrorCodes.CUSTOMER_NOT_FOUND);
+    }
+
+    const now = new Date();
+    const [agg] = await InvoiceModel.aggregate([
+      {
+        $match: {
+          tenantId: tId,
+          customerId: cId,
+          status: { $ne: InvoiceStatus.VOID }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalBilled: { $sum: '$totalAmount' },
+          totalPaid: { $sum: '$paidAmount' },
+          outstandingBalance: { $sum: '$outstandingBalance' },
+          overdueBalance: {
+            $sum: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: ['$status', InvoiceStatus.OVERDUE] },
+                    {
+                      $and: [
+                        { $gt: ['$outstandingBalance', 0] },
+                        { $lt: ['$dueDate', now] }
+                      ]
+                    }
+                  ]
+                },
+                '$outstandingBalance',
+                0
+              ]
+            }
+          },
+          invoiceCount: { $sum: 1 }
+        }
+      }
+    ]);
+
+    return {
+      customerId: cId.toString(),
+      totalBilled: agg?.totalBilled ?? 0,
+      totalPaid: agg?.totalPaid ?? 0,
+      outstandingBalance: agg?.outstandingBalance ?? 0,
+      overdueBalance: agg?.overdueBalance ?? 0,
+      invoiceCount: agg?.invoiceCount ?? 0
+    };
+  }
+
+  /**
    * Void an invoice (safe audit-tracked voiding)
    */
   public static async voidInvoice(
@@ -263,6 +373,42 @@ export class InvoiceService {
     invoice.updatedBy = userId;
 
     await invoice.save();
+
+    await CustomerPaymentRequestModel.updateMany(
+      {
+        tenantId: invoice.tenantId,
+        invoiceId: invoice._id,
+        status: {
+          $nin: [PaymentRequestStatus.COMPLETED, PaymentRequestStatus.CANCELLED]
+        }
+      },
+      {
+        $set: {
+          status: PaymentRequestStatus.CANCELLED,
+          revokedAt: new Date(),
+          revocationReason: 'Invoice voided',
+          updatedBy: userId
+        }
+      }
+    );
+
+    void NotificationService.trigger({
+      tenantId,
+      category: NotificationCategory.INVOICE,
+      eventType: 'INVOICE_VOIDED',
+      priority: NotificationPriority.MEDIUM,
+      title: `Invoice Voided: ${invoice.invoiceNumber}`,
+      message: `Invoice ${invoice.invoiceNumber} for ${invoice.customerSnapshot.fullName} has been voided.`,
+      actionUrl: '/invoices',
+      entityType: 'Invoice',
+      entityId: invoice._id.toString(),
+      idempotencyKey: `inv_void_staff_${invoice._id.toString()}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.ACCOUNTANT]
+      }
+    });
+
     return invoice;
   }
 

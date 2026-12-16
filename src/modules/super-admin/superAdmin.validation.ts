@@ -93,3 +93,20 @@ export const revokeSessionSchema = z.object({
   sessionId: z.string().min(1, 'Session ID is required').trim(),
   reason: z.string().min(3, 'Revocation reason must be at least 3 characters long').max(200).trim().default('Administrative revocation')
 });
+
+export const listSubscriptionsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+  search: z.string().trim().optional(),
+  status: z.nativeEnum(SubscriptionStatus).optional(),
+  planId: z.string().trim().optional()
+});
+
+export const listPaymentsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+  status: z.string().trim().optional(),
+  method: z.string().trim().optional(),
+  startDate: z.string().trim().optional(),
+  endDate: z.string().trim().optional()
+});

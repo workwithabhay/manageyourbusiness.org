@@ -43,3 +43,32 @@ export enum MeterReadingStatus {
   CONFIRMED = 'CONFIRMED',
   INVOICED = 'INVOICED'
 }
+
+export enum PaymentMethodConfigType {
+  MANUAL_UPI = 'MANUAL_UPI'
+}
+
+export enum PaymentMethodQrMode {
+  DYNAMIC = 'DYNAMIC',
+  STATIC_UPLOAD = 'STATIC_UPLOAD',
+  BOTH = 'BOTH'
+}
+
+export enum PaymentRequestStatus {
+  CREATED = 'CREATED',
+  SENT = 'SENT',
+  PROOF_SUBMITTED = 'PROOF_SUBMITTED',
+  UNDER_REVIEW = 'UNDER_REVIEW',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  EXPIRED = 'EXPIRED',
+  CANCELLED = 'CANCELLED',
+  COMPLETED = 'COMPLETED'
+}
+
+export enum PaymentProofStatus {
+  PENDING_REVIEW = 'PENDING_REVIEW',
+  UNDER_REVIEW = 'UNDER_REVIEW',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED'
+}

@@ -16,6 +16,8 @@ describe('Concurrency & Idempotency: Review Submissions & QR Token Rotation', ()
   let rawToken: string;
 
   beforeAll(async () => {
+    await ReviewFeedbackModel.init();
+    await ReviewQrModel.init();
     // 1. Setup Tenant Context
     context = await TestFactory.createTenantContext({ tenantName: 'Concurrency Test Hub' });
     headers = {

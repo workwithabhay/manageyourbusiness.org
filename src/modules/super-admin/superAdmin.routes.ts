@@ -1,9 +1,16 @@
 import { Router } from 'express';
 import { SuperAdminController } from './superAdmin.controller';
-import { superAdminRateLimiter, superAdminApiRateLimiter } from '../../middleware/rateLimiter';
+import { superAdminRateLimiter, superAdminApiRateLimiter, refreshRateLimiter } from '../../middleware/rateLimiter';
 import { validateRequest } from '../../middleware/validateRequest';
 import { authenticate } from '../../middleware/authenticate';
 import { requireSuperAdmin } from '../../middleware/authorize';
+import { NotificationController } from '../notifications/notification.controller';
+import {
+  listNotificationsQuerySchema,
+  notificationIdParamsSchema,
+  markAllReadBodySchema,
+  listDeliveriesQuerySchema
+} from '../notifications/notification.validation';
 import {
   superAdminLoginSchema,
   superAdminVerifyOtpSchema,
@@ -13,7 +20,9 @@ import {
   listBusinessesQuerySchema,
   platformAnalyticsQuerySchema,
   listAuditLogsQuerySchema,
-  revokeSessionSchema
+  revokeSessionSchema,
+  listSubscriptionsQuerySchema,
+  listPaymentsQuerySchema
 } from './superAdmin.validation';
 
 const router = Router();
@@ -35,13 +44,20 @@ router.post(
   SuperAdminController.verifyOtp
 );
 
-router.post('/auth/refresh', superAdminRateLimiter, SuperAdminController.refreshToken);
+router.post('/auth/refresh', refreshRateLimiter, SuperAdminController.refreshToken);
 
 // ============================================================================
 // 2. Authenticated Super Admin Session Management
 // ============================================================================
 router.post('/auth/logout', authenticate, requireSuperAdmin, SuperAdminController.logout);
 router.get('/auth/me', authenticate, requireSuperAdmin, SuperAdminController.getMe);
+router.get(
+  '/auth/sessions',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  SuperAdminController.listSessions
+);
 router.post(
   '/auth/sessions/:sessionId/revoke',
   authenticate,
@@ -180,6 +196,35 @@ router.put(
 );
 
 // ============================================================================
+// 4B. Platform Subscriptions & Revenue Overview
+// ============================================================================
+router.get(
+  '/subscriptions',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ query: listSubscriptionsQuerySchema }),
+  SuperAdminController.listSubscriptions
+);
+
+router.get(
+  '/subscriptions/:tenantId/history',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  SuperAdminController.getSubscriptionHistory
+);
+
+router.get(
+  '/payments/overview',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ query: listPaymentsQuerySchema }),
+  SuperAdminController.getPaymentsOverview
+);
+
+// ============================================================================
 // 5. Platform Audit Logs
 // ============================================================================
 router.get(
@@ -200,6 +245,71 @@ router.get(
   requireSuperAdmin,
   superAdminApiRateLimiter,
   SuperAdminController.getHealthMetrics
+);
+
+// ============================================================================
+// 7. Super Admin Platform Notifications (Strictly isolated from tenant inboxes)
+// ============================================================================
+router.get(
+  '/notifications',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ query: listNotificationsQuerySchema }),
+  NotificationController.listSuperAdminNotifications
+);
+
+router.get(
+  '/notifications/unread-count',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  NotificationController.getSuperAdminUnreadCount
+);
+
+router.post(
+  '/notifications/read-all',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ body: markAllReadBodySchema }),
+  NotificationController.markSuperAdminAllAsRead
+);
+
+router.patch(
+  '/notifications/:id/read',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ params: notificationIdParamsSchema }),
+  NotificationController.markSuperAdminAsRead
+);
+
+router.delete(
+  '/notifications/:id',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ params: notificationIdParamsSchema }),
+  NotificationController.dismissSuperAdminNotification
+);
+
+router.get(
+  '/notifications/deliveries',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ query: listDeliveriesQuerySchema }),
+  NotificationController.listDeliveries
+);
+
+router.post(
+  '/notifications/deliveries/:id/retry',
+  authenticate,
+  requireSuperAdmin,
+  superAdminApiRateLimiter,
+  validateRequest({ params: notificationIdParamsSchema }),
+  NotificationController.retryDelivery
 );
 
 export const superAdminRoutes = router;

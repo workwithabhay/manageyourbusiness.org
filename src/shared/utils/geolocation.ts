@@ -3,8 +3,8 @@ import { ValidationError, AppError } from '../errors/appError';
 import { ErrorCodes } from '../errors/errorCodes';
 
 export interface ICoordinates {
-  latitude: number;
-  longitude: number;
+  latitude?: number;
+  longitude?: number;
   accuracy?: number;
 }
 
@@ -137,7 +137,25 @@ export class GeolocationUtil {
       };
     }
 
-    // Validate customer coordinates
+    // Validate customer coordinates (only required if policy is not LENIENT, or if coordinates were partially supplied)
+    if (customerCoords.latitude === undefined || customerCoords.longitude === undefined) {
+      if (branchConfig.locationPolicy === LocationPolicy.LENIENT || !throwOnError) {
+        return {
+          isWithinGeofence: false,
+          distanceMeters: -1,
+          accuracyAccepted: false,
+          accuracyMeters: customerCoords.accuracy,
+          status: LocationVerificationStatus.SKIPPED,
+          reason: 'Customer location coordinates unavailable or permission denied (lenient policy).'
+        };
+      }
+      throw new AppError(
+        400,
+        'Location coordinates are required by branch geofence policy.',
+        ErrorCodes.INVALID_LOCATION_COORDINATES
+      );
+    }
+
     if (!this.validateCoordinates(customerCoords.latitude, customerCoords.longitude)) {
       if (throwOnError) {
         throw new AppError(

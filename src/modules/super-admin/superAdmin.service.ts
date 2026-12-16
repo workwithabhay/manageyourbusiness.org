@@ -6,6 +6,7 @@ import { BranchModel } from '../branches/branch.model';
 import { CustomerModel } from '../customers/customer.model';
 import { CustomerMembershipModel } from '../customer-memberships/customerMembership.model';
 import { SaasSubscriptionModel } from '../subscriptions/subscription.model';
+import { SubscriptionEventModel } from '../subscriptions/subscriptionEvent.model';
 import { SaasPlanModel } from '../plans/plan.model';
 import { PaymentModel } from '../payments/payment.model';
 import { AuditLogModel } from '../../shared/audit/auditLog.model';
@@ -14,10 +15,15 @@ import { AuthRepository } from '../auth/auth.repository';
 import { OtpPurpose } from '../../shared/enums/otpPurpose.enum';
 import { CryptoUtil } from '../../shared/utils/crypto';
 import { JwtUtil } from '../../shared/utils/jwt';
-import { PlatformRole } from '../../shared/enums/roles.enum';
+import { PlatformRole, TenantRole } from '../../shared/enums/roles.enum';
 import { EmailService } from '../../integrations/email/email.service';
 import { renderOtpEmail } from '../../integrations/email/templates/otpTemplate';
 import { AuditService } from '../../shared/audit/audit.service';
+import { NotificationService } from '../notifications/notification.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
 import { TenantStatus } from '../../shared/enums/tenantStatus.enum';
 import { CustomerStatus } from '../../shared/enums/customerStatus.enum';
 import { SubscriptionStatus } from '../../shared/enums/subscriptionStatus.enum';
@@ -343,10 +349,31 @@ export class SuperAdminService {
 
     if (query.search) {
       const sanitized = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matchingUsers = await UserModel.find({
+        $or: [
+          { email: { $regex: sanitized, $options: 'i' } },
+          { phone: { $regex: sanitized, $options: 'i' } }
+        ]
+      })
+        .select('_id')
+        .lean();
+      const matchingUserIds = matchingUsers.map((u) => u._id);
+
       filter.$or = [
         { name: { $regex: sanitized, $options: 'i' } },
-        { slug: { $regex: sanitized, $options: 'i' } }
+        { slug: { $regex: sanitized, $options: 'i' } },
+        ...(matchingUserIds.length > 0 ? [{ ownerUserId: { $in: matchingUserIds } }] : [])
       ];
+    }
+
+    if (query.planTier) {
+      const matchingSubs = await SaasSubscriptionModel.find({
+        planId: query.planTier.toLowerCase().trim()
+      })
+        .select('tenantId')
+        .lean();
+      const planTenantIds = matchingSubs.map((s) => s.tenantId);
+      filter._id = { $in: planTenantIds };
     }
 
     const sortField = query.sortBy === 'name' ? 'name' : 'createdAt';
@@ -547,6 +574,19 @@ export class SuperAdminService {
       metadata: { reason }
     });
 
+    void NotificationService.trigger({
+      tenantId: tenant._id,
+      category: NotificationCategory.SUBSCRIPTION,
+      eventType: 'TENANT_SUSPENDED',
+      priority: NotificationPriority.CRITICAL,
+      title: `Business Account Suspended`,
+      message: `${tenant.name} has been suspended. Reason: ${reason}`,
+      actionUrl: '/settings',
+      entityType: 'Tenant',
+      entityId: tenant._id.toString(),
+      target: { type: 'TENANT_STAFF', roles: [TenantRole.OWNER, TenantRole.ADMIN] }
+    });
+
     return {
       tenantId: tenant._id,
       status: tenant.status,
@@ -586,6 +626,19 @@ export class SuperAdminService {
       requestId: adminUser.requestId,
       ipAddress: adminUser.ipAddress,
       userAgent: adminUser.userAgent
+    });
+
+    void NotificationService.trigger({
+      tenantId: tenant._id,
+      category: NotificationCategory.SUBSCRIPTION,
+      eventType: 'TENANT_REACTIVATED',
+      priority: NotificationPriority.HIGH,
+      title: `Business Account Reactivated`,
+      message: `${tenant.name} has been reactivated. Operations are now restored.`,
+      actionUrl: '/settings',
+      entityType: 'Tenant',
+      entityId: tenant._id.toString(),
+      target: { type: 'TENANT_STAFF', roles: [TenantRole.OWNER, TenantRole.ADMIN] }
     });
 
     return {
@@ -725,6 +778,237 @@ export class SuperAdminService {
       page,
       pageSize: limit,
       totalPages: Math.ceil(total / limit)
+    };
+  }
+
+  /**
+   * List active and recent sessions for the current Super Admin user.
+   */
+  public static async listAdminSessions(userId: string) {
+    const sessions = await SessionModel.find({
+      userId: new Types.ObjectId(userId),
+      tenantId: null
+    })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .select('-refreshTokenHash -previousRefreshTokenHash')
+      .lean();
+
+    return sessions;
+  }
+
+  /**
+   * List all platform SaaS subscriptions with business and owner details.
+   */
+  public static async listSubscriptions(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    status?: SubscriptionStatus;
+    planId?: string;
+  }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const filter: any = {};
+    if (query.status) {
+      filter.status = query.status;
+    }
+    if (query.planId) {
+      filter.planId = query.planId.toLowerCase().trim();
+    }
+    if (query.search) {
+      const sanitized = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const tenants = await TenantModel.find({
+        $or: [
+          { name: { $regex: sanitized, $options: 'i' } },
+          { slug: { $regex: sanitized, $options: 'i' } }
+        ]
+      })
+        .select('_id')
+        .lean();
+      filter.tenantId = { $in: tenants.map((t) => t._id) };
+    }
+
+    const [subscriptions, total] = await Promise.all([
+      SaasSubscriptionModel.find(filter)
+        .sort({ updatedAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .populate({
+          path: 'tenantId',
+          select: 'name slug category status ownerUserId',
+          populate: { path: 'ownerUserId', select: 'name email phone' }
+        })
+        .lean(),
+      SaasSubscriptionModel.countDocuments(filter)
+    ]);
+
+    return {
+      data: subscriptions,
+      total,
+      page,
+      pageSize: limit,
+      totalPages: Math.ceil(total / limit)
+    };
+  }
+
+  /**
+   * Retrieve subscription event history for a specific tenant.
+   */
+  public static async getSubscriptionHistory(tenantId: string) {
+    const tId = new Types.ObjectId(tenantId);
+    const events = await SubscriptionEventModel.find({ tenantId: tId })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    return events;
+  }
+
+  /**
+   * Platform-level payment & revenue overview, strictly separating
+   * platform SaaS subscription revenue from client businesses' customer collections.
+   */
+  public static async getPaymentsOverview(query: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    method?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const txFilter: any = {};
+    if (query.status) {
+      txFilter.status = query.status;
+    }
+    if (query.method) {
+      txFilter.method = query.method;
+    }
+    if (query.startDate || query.endDate) {
+      txFilter.paymentDate = {};
+      if (query.startDate) txFilter.paymentDate.$gte = new Date(query.startDate);
+      if (query.endDate) txFilter.paymentDate.$lte = new Date(query.endDate);
+    }
+
+    const [
+      subscriptionRevenueByPlan,
+      recentSubscriptionEvents,
+      clientStatusSummary,
+      transactions,
+      totalTransactions
+    ] = await Promise.all([
+      SubscriptionEventModel.aggregate([
+        {
+          $match: {
+            eventType: { $in: ['SUBSCRIPTION_PAYMENT_SUCCESS', 'SUBSCRIPTION_UPGRADED'] },
+            'metadata.amountPaise': { $gt: 0 }
+          }
+        },
+        {
+          $group: {
+            _id: { $ifNull: ['$metadata.planId', 'unknown'] },
+            totalPaise: { $sum: '$metadata.amountPaise' },
+            count: { $sum: 1 }
+          }
+        },
+        { $sort: { totalPaise: -1 } }
+      ]),
+      SubscriptionEventModel.find({
+        eventType: {
+          $in: [
+            'SUBSCRIPTION_PAYMENT_SUCCESS',
+            'SUBSCRIPTION_UPGRADED',
+            'SUBSCRIPTION_CHECKOUT_INITIATED',
+            'SUBSCRIPTION_PAYMENT_FAILED'
+          ]
+        }
+      })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .populate('tenantId', 'name slug')
+        .lean(),
+      PaymentModel.aggregate([
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+            totalPaise: { $sum: '$totalAmount' },
+            refundedPaise: { $sum: '$refundedAmount' }
+          }
+        }
+      ]),
+      PaymentModel.find(txFilter)
+        .sort({ paymentDate: -1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('tenantId', 'name slug')
+        .populate('customerId', 'name phone email')
+        .select('-gateway.rawResponse -gateway.signature')
+        .lean(),
+      PaymentModel.countDocuments(txFilter)
+    ]);
+
+    const platformSubscriptionRevenuePaise = subscriptionRevenueByPlan.reduce(
+      (acc, item) => acc + (item.totalPaise || 0),
+      0
+    );
+
+    const statusTotals = {
+      successfulCount: 0,
+      successfulPaise: 0,
+      failedCount: 0,
+      failedPaise: 0,
+      pendingCount: 0,
+      pendingPaise: 0,
+      refundedCount: 0,
+      refundedPaise: 0
+    };
+
+    for (const row of clientStatusSummary) {
+      if (row._id === PaymentStatus.SUCCESS) {
+        statusTotals.successfulCount += row.count;
+        statusTotals.successfulPaise += row.totalPaise;
+      } else if (row._id === PaymentStatus.FAILED) {
+        statusTotals.failedCount += row.count;
+        statusTotals.failedPaise += row.totalPaise;
+      } else if (row._id === PaymentStatus.PENDING) {
+        statusTotals.pendingCount += row.count;
+        statusTotals.pendingPaise += row.totalPaise;
+      } else if (row._id === PaymentStatus.REFUNDED || row._id === PaymentStatus.PARTIALLY_REFUNDED) {
+        statusTotals.refundedCount += row.count;
+        statusTotals.refundedPaise += row.refundedPaise || row.totalPaise;
+      }
+    }
+
+    return {
+      platformSubscriptionRevenue: {
+        currency: 'INR',
+        unit: 'paise',
+        totalPaise: platformSubscriptionRevenuePaise,
+        byPlan: subscriptionRevenueByPlan.map((p) => ({
+          planId: p._id,
+          totalPaise: p.totalPaise,
+          count: p.count
+        })),
+        recentEvents: recentSubscriptionEvents
+      },
+      clientCustomerCollections: {
+        currency: 'INR',
+        unit: 'paise',
+        summary: statusTotals,
+        transactions: {
+          data: transactions,
+          total: totalTransactions,
+          page,
+          pageSize: limit,
+          totalPages: Math.ceil(totalTransactions / limit)
+        }
+      }
     };
   }
 }

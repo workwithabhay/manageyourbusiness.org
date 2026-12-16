@@ -16,6 +16,12 @@ import { AppError, ValidationError } from '../../shared/errors/appError';
 import { ErrorCodes } from '../../shared/errors/errorCodes';
 import { logger } from '../../observability/logger';
 import { IFormFieldDefinition } from '../forms/formField.types';
+import { NotificationService } from '../notifications/notification.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
+import { TenantRole } from '../../shared/enums/roles.enum';
 
 export interface IPublicFormSchemaResponse {
   title: string;
@@ -492,6 +498,24 @@ export class PublicRegistrationService {
     }
 
     // 6. Registration Confirmation Email Dispatch (Non-blocking on error)
+    void NotificationService.trigger({
+      tenantId: tenant._id,
+      branchId: customer.branchId,
+      category: NotificationCategory.CUSTOMER,
+      eventType: 'CUSTOMER_REGISTRATION_SUBMITTED',
+      priority: NotificationPriority.MEDIUM,
+      title: `New Registration Submitted: ${customer.fullName}`,
+      message: `${customer.fullName} (${customer.customerCode}) submitted public registration via "${form.name}".`,
+      actionUrl: '/customers',
+      entityType: 'Customer',
+      entityId: customer._id.toString(),
+      idempotencyKey: `pub_reg_${submission._id.toString()}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.RECEPTIONIST]
+      }
+    });
+
     if (customer.email && customer.email.trim()) {
       try {
         const emailContent = renderCustomerRegistrationEmail({

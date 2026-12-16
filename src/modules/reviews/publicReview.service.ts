@@ -10,6 +10,12 @@ import { AppError } from '../../shared/errors/appError';
 import { ErrorCodes } from '../../shared/errors/errorCodes';
 import { CryptoUtil } from '../../shared/utils/crypto';
 import { AuditService } from '../../shared/audit/audit.service';
+import { NotificationService } from '../notifications/notification.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
+import { TenantRole } from '../../shared/enums/roles.enum';
 
 export interface PublicReviewLandingResponse {
   businessName: string;
@@ -24,6 +30,7 @@ export interface PublicReviewLandingResponse {
   };
   publicReviewEnabled: boolean;
   googleReviewEnabled: boolean;
+  googleReviewUrl: string | null;
 }
 
 export interface PublicReviewSubmitInput {
@@ -100,7 +107,8 @@ export class PublicReviewService {
         logoUrl: qr.theme?.logoUrl || tenant?.logoUrl
       },
       publicReviewEnabled: qr.publicReviewEnabled,
-      googleReviewEnabled: Boolean(qr.googleReviewUrl && qr.publicReviewEnabled)
+      googleReviewEnabled: Boolean(qr.googleReviewUrl && qr.publicReviewEnabled),
+      googleReviewUrl: qr.publicReviewEnabled && qr.googleReviewUrl ? qr.googleReviewUrl : null
     };
   }
 
@@ -323,6 +331,27 @@ export class PublicReviewService {
     const googleReviewInvitation = googleReviewUrl
       ? 'We invite you to also share your review publicly on Google!'
       : null;
+
+    const isNegative = feedback.rating <= 2;
+    void NotificationService.trigger({
+      tenantId: qr.tenantId,
+      branchId: qr.branchId,
+      category: NotificationCategory.REVIEW,
+      eventType: isNegative ? 'NEGATIVE_FEEDBACK_RECEIVED' : 'FEEDBACK_SUBMITTED',
+      priority: isNegative ? NotificationPriority.HIGH : NotificationPriority.LOW,
+      title: isNegative
+        ? `Negative Feedback Alert (${feedback.rating}/5★)`
+        : `New ${feedback.rating}-Star Customer Feedback`,
+      message: `${feedback.customerName || 'A customer'} submitted a ${feedback.rating}-star rating${feedback.feedbackText ? `: "${feedback.feedbackText.slice(0, 120)}"` : '.'}`,
+      actionUrl: '/reviews',
+      entityType: 'ReviewFeedback',
+      entityId: feedback._id.toString(),
+      idempotencyKey: `fb_sub_${feedback._id.toString()}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER]
+      }
+    });
 
     return {
       success: true,

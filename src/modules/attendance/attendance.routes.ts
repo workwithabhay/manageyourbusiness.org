@@ -7,6 +7,7 @@ import { tenantStatusGuard } from '../../middleware/tenantStatusGuard';
 import { subscriptionGuard } from '../../middleware/subscriptionGuard';
 import { requireRoles } from '../../middleware/authorize';
 import { TenantRole } from '../../shared/enums/roles.enum';
+import { attendanceActionRateLimiter } from '../../middleware/rateLimiter';
 
 export const attendanceRoutes = Router();
 
@@ -23,8 +24,9 @@ attendanceRoutes.use(
 // (Accessible by authenticated customers & staff)
 // ==========================================
 
-attendanceRoutes.post('/check-in', AttendanceController.checkIn);
-attendanceRoutes.post('/check-out', AttendanceController.checkOut);
+attendanceRoutes.post('/qr/validate', attendanceActionRateLimiter, AttendanceController.validateQr);
+attendanceRoutes.post('/check-in', attendanceActionRateLimiter, AttendanceController.checkIn);
+attendanceRoutes.post('/check-out', attendanceActionRateLimiter, AttendanceController.checkOut);
 attendanceRoutes.get('/my-current', AttendanceController.getMyCurrent);
 attendanceRoutes.get('/my-history', AttendanceController.getMyHistory);
 
@@ -105,6 +107,55 @@ attendanceRoutes.get(
     TenantRole.ACCOUNTANT
   ),
   AttendanceController.getReportsSummary
+);
+
+// ==========================================
+// Customer Device Management (Staff Roles)
+// ==========================================
+
+attendanceRoutes.get(
+  '/devices',
+  requireMembership,
+  requireRoles(
+    TenantRole.OWNER,
+    TenantRole.ADMIN,
+    TenantRole.MANAGER,
+    TenantRole.RECEPTIONIST
+  ),
+  AttendanceController.listDevices
+);
+
+attendanceRoutes.post(
+  '/devices/issue-enrollment-code',
+  requireMembership,
+  requireRoles(
+    TenantRole.OWNER,
+    TenantRole.ADMIN,
+    TenantRole.MANAGER,
+    TenantRole.RECEPTIONIST
+  ),
+  AttendanceController.issueDeviceEnrollmentCode
+);
+
+attendanceRoutes.post(
+  '/devices/:id/block',
+  requireMembership,
+  requireRoles(TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER),
+  AttendanceController.blockDevice
+);
+
+attendanceRoutes.post(
+  '/devices/:id/revoke',
+  requireMembership,
+  requireRoles(TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER),
+  AttendanceController.revokeDevice
+);
+
+attendanceRoutes.post(
+  '/devices/:id/rotate',
+  requireMembership,
+  requireRoles(TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER),
+  AttendanceController.rotateDevice
 );
 
 attendanceRoutes.get(

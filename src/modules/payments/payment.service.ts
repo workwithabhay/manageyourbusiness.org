@@ -4,6 +4,7 @@ import { PaymentModel, IPayment, IPaymentInvoiceAllocation } from './payment.mod
 import { PaymentReceiptModel, IPaymentReceipt } from './paymentReceipt.model';
 import { PaymentCounterModel } from './paymentCounter.model';
 import { WebhookEventModel } from './webhookEvent.model';
+import { CustomerPaymentRequestModel } from './customerPaymentRequest.model';
 import { InvoiceModel } from '../invoices/invoice.model';
 import { TenantModel } from '../tenants/tenant.model';
 import { CustomerModel } from '../customers/customer.model';
@@ -11,6 +12,7 @@ import {
   PaymentGatewayProviderName,
   PaymentMethod,
   PaymentReceiptStatus,
+  PaymentRequestStatus,
   PaymentStatus
 } from '../../shared/enums/payment.enum';
 import { InvoiceStatus } from '../../shared/enums/invoice.enum';
@@ -18,6 +20,12 @@ import { AppError, NotFoundError, ValidationError, ConflictError } from '../../s
 import { ErrorCodes } from '../../shared/errors/errorCodes';
 import { PaymentGatewayFactory } from './gateway/gateway.factory';
 import { AuditService } from '../../shared/audit/audit.service';
+import { NotificationService } from '../notifications/notification.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
+import { TenantRole } from '../../shared/enums/roles.enum';
 
 export interface IRecordPaymentInput {
   branchId?: string | Types.ObjectId;
@@ -418,6 +426,27 @@ export class PaymentService {
     // Reconcile defaulter status if customer cleared all overdue obligations
     await this.reconcileCustomerDefaulterStatus(tId, cId);
 
+    // Disable open payment links for any invoice fully settled via this payment
+    const settledInvoiceIds = receiptAllocations
+      .filter((a) => a.remainingInvoiceBalance <= 0)
+      .map((a) => a.invoiceId);
+    if (settledInvoiceIds.length > 0) {
+      await CustomerPaymentRequestModel.updateMany(
+        {
+          tenantId: tId,
+          invoiceId: { $in: settledInvoiceIds },
+          status: { $nin: [PaymentRequestStatus.COMPLETED, PaymentRequestStatus.CANCELLED] }
+        },
+        {
+          $set: {
+            status: PaymentRequestStatus.COMPLETED,
+            completedAt: paymentDate,
+            updatedBy: userId
+          }
+        }
+      );
+    }
+
     // Audit logging
     await AuditService.log({
       actorId: userId === 'SYSTEM' ? undefined : userId,
@@ -433,6 +462,41 @@ export class PaymentService {
         receiptNumber: receipt.receiptNumber,
         allocatedInvoiceCount: finalAllocations.length
       }
+    });
+
+    const isPartial = receiptAllocations.some((a) => a.remainingInvoiceBalance > 0);
+    const paidStr = NotificationService.formatInrFromPaise(payment.totalAmount);
+    const payEventType = isPartial ? 'PARTIAL_PAYMENT_RECEIVED' : 'PAYMENT_RECEIVED';
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: payment.branchId,
+      category: NotificationCategory.PAYMENT,
+      eventType: payEventType,
+      priority: NotificationPriority.MEDIUM,
+      title: `${isPartial ? 'Partial ' : ''}Payment Received: ${paidStr}`,
+      message: `Received ${paidStr} from ${customer.fullName} (${payment.method}). Receipt ${receipt.receiptNumber} issued.`,
+      actionUrl: '/payments',
+      entityType: 'Payment',
+      entityId: payment._id.toString(),
+      idempotencyKey: `pay_ok_staff_${payment._id.toString()}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.ACCOUNTANT]
+      }
+    });
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: payment.branchId,
+      category: NotificationCategory.PAYMENT,
+      eventType: payEventType,
+      priority: NotificationPriority.MEDIUM,
+      title: `${isPartial ? 'Partial ' : ''}Payment Receipt ${receipt.receiptNumber}`,
+      message: `Your payment of ${paidStr} via ${payment.method} was recorded. Receipt ${receipt.receiptNumber}.`,
+      actionUrl: '/payments',
+      entityType: 'Payment',
+      entityId: payment._id.toString(),
+      idempotencyKey: `pay_ok_cust_${payment._id.toString()}`,
+      target: { type: 'CUSTOMER', customerId: cId }
     });
 
     return { payment, receipt };
@@ -580,6 +644,25 @@ export class PaymentService {
       }
       await payment.save();
 
+      const failAmt = NotificationService.formatInrFromPaise(payment.totalAmount);
+      void NotificationService.trigger({
+        tenantId: tId,
+        branchId: payment.branchId,
+        category: NotificationCategory.PAYMENT,
+        eventType: 'PAYMENT_VERIFICATION_FAILED',
+        priority: NotificationPriority.HIGH,
+        title: `Payment Verification Failed (${payment.paymentNumber})`,
+        message: `Gateway signature verification failed for payment ${payment.paymentNumber} (${failAmt}).`,
+        actionUrl: '/payments',
+        entityType: 'Payment',
+        entityId: payment._id.toString(),
+        idempotencyKey: `pay_verfail_${payment._id.toString()}`,
+        target: {
+          type: 'TENANT_STAFF',
+          roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.ACCOUNTANT]
+        }
+      });
+
       throw new AppError(
         400,
         'Invalid payment signature from gateway.',
@@ -708,6 +791,40 @@ export class PaymentService {
         payment.gateway.rawResponse = parsedEvent.payload;
       }
       await payment.save();
+
+      const failedAmountStr = NotificationService.formatInrFromPaise(payment.totalAmount);
+      void NotificationService.trigger({
+        tenantId: payment.tenantId,
+        branchId: payment.branchId,
+        category: NotificationCategory.PAYMENT,
+        eventType: 'PAYMENT_FAILED',
+        priority: NotificationPriority.HIGH,
+        title: `Payment Failed: ${payment.paymentNumber}`,
+        message: `Gateway reported failure for payment ${payment.paymentNumber} (${failedAmountStr}).`,
+        actionUrl: '/payments',
+        entityType: 'Payment',
+        entityId: payment._id.toString(),
+        idempotencyKey: `pay_fail_staff_${payment._id.toString()}`,
+        target: {
+          type: 'TENANT_STAFF',
+          roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.ACCOUNTANT]
+        }
+      });
+      void NotificationService.trigger({
+        tenantId: payment.tenantId,
+        branchId: payment.branchId,
+        category: NotificationCategory.PAYMENT,
+        eventType: 'PAYMENT_FAILED',
+        priority: NotificationPriority.HIGH,
+        title: `Payment Unsuccessful (${failedAmountStr})`,
+        message: `Your online payment (${payment.paymentNumber}) could not be completed. Please retry.`,
+        actionUrl: '/payments',
+        entityType: 'Payment',
+        entityId: payment._id.toString(),
+        idempotencyKey: `pay_fail_cust_${payment._id.toString()}`,
+        target: { type: 'CUSTOMER', customerId: payment.customerId }
+      });
+
       return { received: true, status: 'marked_failed' };
     }
 
@@ -891,6 +1008,26 @@ export class PaymentService {
     // Reconcile defaulter status
     await this.reconcileCustomerDefaulterStatus(tId, cId);
 
+    const settledGatewayIds = receiptAllocations
+      .filter((a) => a.remainingInvoiceBalance <= 0)
+      .map((a) => a.invoiceId);
+    if (settledGatewayIds.length > 0) {
+      await CustomerPaymentRequestModel.updateMany(
+        {
+          tenantId: tId,
+          invoiceId: { $in: settledGatewayIds },
+          status: { $nin: [PaymentRequestStatus.COMPLETED, PaymentRequestStatus.CANCELLED] }
+        },
+        {
+          $set: {
+            status: PaymentRequestStatus.COMPLETED,
+            completedAt: new Date(),
+            updatedBy: actor
+          }
+        }
+      );
+    }
+
     // Audit log
     await AuditService.log({
       actorId: actor === 'SYSTEM' ? undefined : actor,
@@ -906,6 +1043,41 @@ export class PaymentService {
         receiptNumber: receipt.receiptNumber,
         gatewayPaymentId: paymentId
       }
+    });
+
+    const isPartial = receiptAllocations.some((a) => a.remainingInvoiceBalance > 0);
+    const settledStr = NotificationService.formatInrFromPaise(payment.totalAmount);
+    const settleEvent = isPartial ? 'PARTIAL_PAYMENT_RECEIVED' : 'PAYMENT_RECEIVED';
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: payment.branchId,
+      category: NotificationCategory.PAYMENT,
+      eventType: settleEvent,
+      priority: NotificationPriority.MEDIUM,
+      title: `Online ${isPartial ? 'Partial ' : ''}Payment Confirmed: ${settledStr}`,
+      message: `${customer.fullName} paid ${settledStr} online (${payment.paymentNumber}). Receipt ${receipt.receiptNumber}.`,
+      actionUrl: '/payments',
+      entityType: 'Payment',
+      entityId: payment._id.toString(),
+      idempotencyKey: `pay_settle_staff_${payment._id.toString()}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.ACCOUNTANT]
+      }
+    });
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: payment.branchId,
+      category: NotificationCategory.PAYMENT,
+      eventType: settleEvent,
+      priority: NotificationPriority.MEDIUM,
+      title: `Payment Confirmed: ${settledStr}`,
+      message: `Thank you! Payment ${payment.paymentNumber} (${settledStr}) is confirmed. Receipt ${receipt.receiptNumber}.`,
+      actionUrl: '/payments',
+      entityType: 'Payment',
+      entityId: payment._id.toString(),
+      idempotencyKey: `pay_settle_cust_${payment._id.toString()}`,
+      target: { type: 'CUSTOMER', customerId: cId }
     });
 
     return { payment, receipt };
@@ -1062,6 +1234,39 @@ export class PaymentService {
       }
     });
 
+    const refundStr = NotificationService.formatInrFromPaise(input.amount);
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: updatedPayment.branchId,
+      category: NotificationCategory.PAYMENT,
+      eventType: 'REFUND_PROCESSED',
+      priority: NotificationPriority.HIGH,
+      title: `Refund Processed: ${refundStr}`,
+      message: `Refund of ${refundStr} processed on payment ${updatedPayment.paymentNumber} (${input.reason}).`,
+      actionUrl: '/payments',
+      entityType: 'Payment',
+      entityId: updatedPayment._id.toString(),
+      idempotencyKey: `refund_staff_${refundEntry.refundId}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.ACCOUNTANT]
+      }
+    });
+    void NotificationService.trigger({
+      tenantId: tId,
+      branchId: updatedPayment.branchId,
+      category: NotificationCategory.PAYMENT,
+      eventType: 'REFUND_PROCESSED',
+      priority: NotificationPriority.MEDIUM,
+      title: `Refund Issued: ${refundStr}`,
+      message: `A refund of ${refundStr} has been processed for payment ${updatedPayment.paymentNumber}.`,
+      actionUrl: '/payments',
+      entityType: 'Payment',
+      entityId: updatedPayment._id.toString(),
+      idempotencyKey: `refund_cust_${refundEntry.refundId}`,
+      target: { type: 'CUSTOMER', customerId: updatedPayment.customerId }
+    });
+
     return updatedPayment;
   }
 
@@ -1102,7 +1307,12 @@ export class PaymentService {
     const skip = (page - 1) * limit;
 
     const [data, total] = await Promise.all([
-      PaymentModel.find(filter).sort({ paymentDate: -1, createdAt: -1 }).skip(skip).limit(limit),
+      PaymentModel.find(filter)
+        .sort({ paymentDate: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('customerId', 'customerCode fullName phone')
+        .populate('branchId', 'name'),
       PaymentModel.countDocuments(filter)
     ]);
 

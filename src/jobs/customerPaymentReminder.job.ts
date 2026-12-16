@@ -3,6 +3,8 @@ import { CustomerModel } from '../modules/customers/customer.model';
 import { TenantModel } from '../modules/tenants/tenant.model';
 import { CustomerPaymentReminderClaimModel } from '../modules/payments/customerPaymentReminderClaim.model';
 import { PaymentService } from '../modules/payments/payment.service';
+import { PaymentMethodService } from '../modules/payments/paymentMethod.service';
+import { ManualUpiService } from '../modules/payments/manualUpi.service';
 import { EmailService } from '../integrations/email/email.service';
 import { CustomerReminderMilestone } from '../shared/enums/payment.enum';
 import { InvoiceStatus } from '../shared/enums/invoice.enum';
@@ -166,6 +168,34 @@ export class CustomerPaymentReminderJob {
             const businessName = tenant ? tenant.name : 'Your Business';
             const subject = `Payment Reminder: Invoice ${invoice.invoiceNumber} - ₹${balanceInRupees}`;
 
+            let paymentUrl: string | undefined;
+            try {
+              const activeUpi = await PaymentMethodService.resolveActiveMethodForBranch(
+                invoice.tenantId,
+                customer.branchId
+              );
+              if (activeUpi) {
+                const reqRes = await ManualUpiService.createOrReusePaymentRequest(
+                  invoice.tenantId,
+                  'SYSTEM',
+                  {
+                    invoiceId: invoice._id.toString(),
+                    branchId: customer.branchId?.toString(),
+                    sendEmail: false,
+                    rotateIfActive: true
+                  }
+                );
+                paymentUrl = reqRes.paymentUrl;
+              }
+            } catch {
+              // Ignore payment-link errors (e.g., proof already pending review) so reminder still sends safely
+            }
+
+            const paymentLinkHtml = paymentUrl
+              ? `<div style="margin:20px 0;"><a href="${paymentUrl}" style="display:inline-block;background:#0284c7;color:#ffffff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:8px;">Pay ₹${balanceInRupees} via UPI</a></div>`
+              : '';
+            const paymentLinkText = paymentUrl ? `\nPay via UPI: ${paymentUrl}` : '';
+
             const html = `
               <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
                 <h2>Payment Reminder from ${businessName}</h2>
@@ -173,6 +203,7 @@ export class CustomerPaymentReminderJob {
                 <p>This is a reminder regarding Invoice <strong>${invoice.invoiceNumber}</strong>.</p>
                 <p>Outstanding Balance: <strong>₹${balanceInRupees}</strong></p>
                 <p>Due Date: <strong>${invoice.dueDate.toDateString()}</strong></p>
+                ${paymentLinkHtml}
                 <p>Please settle the payment at your earliest convenience.</p>
                 <p>Thank you,<br/>${businessName}</p>
               </div>
@@ -183,7 +214,7 @@ export class CustomerPaymentReminderJob {
                 to: customer.email,
                 subject,
                 html,
-                text: `Payment reminder for Invoice ${invoice.invoiceNumber}. Outstanding balance: INR ${balanceInRupees}. Due date: ${invoice.dueDate.toDateString()}.`
+                text: `Payment reminder for Invoice ${invoice.invoiceNumber}. Outstanding balance: INR ${balanceInRupees}. Due date: ${invoice.dueDate.toDateString()}.${paymentLinkText}`
               },
               'customer_payment_reminder'
             );

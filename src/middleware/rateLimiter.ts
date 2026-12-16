@@ -13,20 +13,38 @@ const rateLimitHandler = (req: Request, res: Response) => {
   );
 };
 
-// General public API rate limiter (e.g. 100 requests per 15 minutes)
+const isTest = env.NODE_ENV === 'test';
+const isDev = env.NODE_ENV === 'development';
+
+// General API rate limiter (1000 req/15m in prod, 5000 in dev, 10000 in test)
 export const apiRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: env.NODE_ENV === 'test' ? 10000 : 100,
+  max: isTest ? 10000 : isDev ? 5000 : 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  skip: (req) =>
+    req.path === '/health' ||
+    req.path.startsWith('/health/') ||
+    req.path === '/api/v1/health' ||
+    req.path.startsWith('/api/v1/health/'),
+  handler: rateLimitHandler
+});
+
+// Stricter rate limit for authentication attempts (30 req/15m in prod, 200 in dev)
+export const authRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isTest ? 10000 : isDev ? 200 : 30,
   standardHeaders: true,
   legacyHeaders: false,
   validate: false,
   handler: rateLimitHandler
 });
 
-// Stricter rate limit for authentication attempts (e.g. 10 requests per 15 minutes)
-export const authRateLimiter = rateLimit({
+// Dedicated rate limiter for silent token refresh so tab refreshes don't lock out OTP login
+export const refreshRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: env.NODE_ENV === 'test' ? 10000 : 15,
+  max: isTest ? 10000 : isDev ? 500 : 120,
   standardHeaders: true,
   legacyHeaders: false,
   validate: false,
@@ -54,10 +72,10 @@ export const otpSendRateLimiter = rateLimit({
   }
 });
 
-// Super Admin strict auth limiter
+// Super Admin strict auth limiter (20 req/15m in prod, 200 in dev)
 export const superAdminRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: env.NODE_ENV === 'test' ? 10000 : 5,
+  max: isTest ? 10000 : isDev ? 200 : 20,
   standardHeaders: true,
   legacyHeaders: false,
   validate: false,
@@ -116,6 +134,57 @@ export const publicReviewRateLimiter = rateLimit({
     ResponseUtil.error(
       res,
       'Too many review submissions. Please try again after 15 minutes.',
+      429,
+      ErrorCodes.RATE_LIMIT_EXCEEDED
+    );
+  }
+});
+
+// Dedicated Attendance QR validation & check-in/check-out rate limiter (e.g. 60 requests per 15 mins)
+export const attendanceActionRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.NODE_ENV === 'test' ? 10000 : 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  handler: (req, res) => {
+    ResponseUtil.error(
+      res,
+      'Too many attendance requests. Please try again shortly.',
+      429,
+      ErrorCodes.RATE_LIMIT_EXCEEDED
+    );
+  }
+});
+
+// Public payment link view rate limiter
+export const publicPaymentRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.NODE_ENV === 'test' ? 10000 : isDev ? 300 : 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  handler: (req, res) => {
+    ResponseUtil.error(
+      res,
+      'Too many payment page requests. Please try again shortly.',
+      429,
+      ErrorCodes.RATE_LIMIT_EXCEEDED
+    );
+  }
+});
+
+// Public proof upload & resubmission rate limiter
+export const publicPaymentProofUploadRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.NODE_ENV === 'test' ? 10000 : isDev ? 100 : 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  handler: (req, res) => {
+    ResponseUtil.error(
+      res,
+      'Too many payment proof upload attempts. Please wait a few minutes before retrying.',
       429,
       ErrorCodes.RATE_LIMIT_EXCEEDED
     );

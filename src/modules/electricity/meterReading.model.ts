@@ -1,16 +1,28 @@
 import { Schema, model, Document, Types } from 'mongoose';
 import { MeterReadingStatus } from '../../shared/enums/payment.enum';
 
+export interface IMeterReadingCorrection {
+  previousReading: number;
+  currentReading: number;
+  correctedPreviousReading: number;
+  correctedCurrentReading: number;
+  reason: string;
+  correctedBy: Types.ObjectId;
+  correctedAt: Date;
+}
+
 export interface IMeterReading extends Document {
   _id: Types.ObjectId;
   tenantId: Types.ObjectId;
   branchId?: Types.ObjectId;
   customerId: Types.ObjectId;
+  meterId?: Types.ObjectId;
   meterIdentifier: string;
   previousReading: number;
   currentReading: number;
   consumptionUnits: number;
   ratePerUnitPaise: number; // Integer minor units (paise)
+  fixedChargePaise: number;
   totalAmountPaise: number; // Integer minor units (paise)
   currency: string;
   readingDate: Date;
@@ -21,6 +33,7 @@ export interface IMeterReading extends Document {
   confirmedBy?: Types.ObjectId;
   confirmedAt?: Date;
   notes?: string;
+  correctionHistory: IMeterReadingCorrection[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -41,6 +54,11 @@ const meterReadingSchema = new Schema<IMeterReading>(
       type: Schema.Types.ObjectId,
       ref: 'Customer',
       required: true,
+      index: true
+    },
+    meterId: {
+      type: Schema.Types.ObjectId,
+      ref: 'ElectricityMeter',
       index: true
     },
     meterIdentifier: {
@@ -66,6 +84,11 @@ const meterReadingSchema = new Schema<IMeterReading>(
     ratePerUnitPaise: {
       type: Number,
       required: true,
+      min: 0
+    },
+    fixedChargePaise: {
+      type: Number,
+      default: 0,
       min: 0
     },
     totalAmountPaise: {
@@ -112,7 +135,18 @@ const meterReadingSchema = new Schema<IMeterReading>(
     notes: {
       type: String,
       trim: true
-    }
+    },
+    correctionHistory: [
+      {
+        previousReading: { type: Number, required: true },
+        currentReading: { type: Number, required: true },
+        correctedPreviousReading: { type: Number, required: true },
+        correctedCurrentReading: { type: Number, required: true },
+        reason: { type: String, required: true, trim: true },
+        correctedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        correctedAt: { type: Date, default: Date.now }
+      }
+    ]
   },
   {
     timestamps: true

@@ -7,6 +7,12 @@ import { CryptoUtil } from '../../shared/utils/crypto';
 import { AppError, ValidationError } from '../../shared/errors/appError';
 import { ErrorCodes } from '../../shared/errors/errorCodes';
 import { AuditService } from '../../shared/audit/audit.service';
+import { NotificationService } from '../notifications/notification.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
+import { TenantRole } from '../../shared/enums/roles.enum';
 
 export class CustomerService {
   /**
@@ -176,6 +182,26 @@ export class CustomerService {
       ipAddress: metadata?.ipAddress,
       userAgent: metadata?.userAgent
     });
+
+    if (customer.registrationSource !== RegistrationSource.PUBLIC_QR) {
+      void NotificationService.trigger({
+        tenantId: tId,
+        branchId: customer.branchId,
+        category: NotificationCategory.CUSTOMER,
+        eventType: 'CUSTOMER_REGISTERED',
+        priority: NotificationPriority.LOW,
+        title: `New Customer Registered: ${customer.fullName}`,
+        message: `${customer.fullName} (${customer.customerCode}) was added via ${customer.registrationSource}.`,
+        actionUrl: '/customers',
+        entityType: 'Customer',
+        entityId: customer._id.toString(),
+        idempotencyKey: `cust_created_${customer._id.toString()}`,
+        target: {
+          type: 'TENANT_STAFF',
+          roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.RECEPTIONIST]
+        }
+      });
+    }
 
     return customer;
   }
@@ -440,6 +466,23 @@ export class CustomerService {
       userAgent: metadata?.userAgent
     });
 
+    void NotificationService.trigger({
+      tenantId: tenantId.toString(),
+      branchId: customer.branchId,
+      category: NotificationCategory.CUSTOMER,
+      eventType: `CUSTOMER_${status}`,
+      priority: NotificationPriority.LOW,
+      title: `Customer ${status === CustomerStatus.ACTIVE ? 'Activated' : 'Deactivated'}: ${customer.fullName}`,
+      message: `${customer.fullName} (${customer.customerCode}) status is now ${status}.`,
+      actionUrl: '/customers',
+      entityType: 'Customer',
+      entityId: customer._id.toString(),
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER]
+      }
+    });
+
     return customer;
   }
 
@@ -469,6 +512,24 @@ export class CustomerService {
       requestId: metadata?.requestId,
       ipAddress: metadata?.ipAddress,
       userAgent: metadata?.userAgent
+    });
+
+    void NotificationService.trigger({
+      tenantId: tenantId.toString(),
+      branchId: customer.branchId,
+      category: NotificationCategory.CUSTOMER,
+      eventType: 'CUSTOMER_ARCHIVED',
+      priority: NotificationPriority.MEDIUM,
+      title: `Customer Archived: ${customer.fullName}`,
+      message: `${customer.fullName} (${customer.customerCode}) has been archived.`,
+      actionUrl: '/customers',
+      entityType: 'Customer',
+      entityId: customer._id.toString(),
+      idempotencyKey: `cust_archived_${customer._id.toString()}`,
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER]
+      }
     });
 
     return customer;

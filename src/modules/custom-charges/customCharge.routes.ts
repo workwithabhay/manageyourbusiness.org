@@ -58,6 +58,18 @@ customChargeRoutes.put(
   CustomChargeController.updateCharge
 );
 
+// Assign custom charge to customer & generate invoice: OWNER, ADMIN, MANAGER, RECEPTIONIST
+customChargeRoutes.post(
+  '/assign',
+  requireRoles(
+    TenantRole.OWNER,
+    TenantRole.ADMIN,
+    TenantRole.MANAGER,
+    TenantRole.RECEPTIONIST
+  ),
+  CustomChargeController.assignCharge
+);
+
 // Deactivate charge: OWNER, ADMIN
 customChargeRoutes.delete(
   '/:id',

@@ -4,7 +4,8 @@ import { validateRequest } from '../../middleware/validateRequest';
 import { authenticate } from '../../middleware/authenticate';
 import {
   authRateLimiter,
-  otpSendRateLimiter
+  otpSendRateLimiter,
+  refreshRateLimiter
 } from '../../middleware/rateLimiter';
 import {
   loginSchema,
@@ -55,7 +56,7 @@ router.post(
 );
 
 // Token Refresh
-router.post('/refresh', authRateLimiter, AuthController.refreshToken);
+router.post('/refresh', refreshRateLimiter, AuthController.refreshToken);
 
 // Logout
 router.post('/logout', authenticate, AuthController.logout);

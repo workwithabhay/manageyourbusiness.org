@@ -13,6 +13,13 @@ import { CustomChargeModel } from '../custom-charges/customCharge.model';
 import { InvoiceService } from '../invoices/invoice.service';
 import { PricingCalculationService } from './pricingCalculation.service';
 import { DateArithmetic } from '../../shared/utils/dateArithmetic';
+import { NotificationService } from '../notifications/notification.service';
+import { ManualUpiService } from '../payments/manualUpi.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
+import { TenantRole } from '../../shared/enums/roles.enum';
 import {
   CreateCustomerMembershipInput,
   RenewMembershipInput,
@@ -65,7 +72,7 @@ export class CustomerMembershipService {
     }
 
     const session = await mongoose.startSession();
-    let result: { membership: ICustomerMembership; invoice: any };
+    let result: { membership: ICustomerMembership; invoice: any } | undefined;
 
     try {
       await session.withTransaction(async () => {
@@ -303,6 +310,52 @@ export class CustomerMembershipService {
         result = { membership, invoice };
       });
 
+      if (result) {
+        const committed = result as { membership: ICustomerMembership; invoice: any };
+        const { membership: m, invoice: inv } = committed;
+        const amountStr = NotificationService.formatInrFromPaise(m.totalAmount);
+        void NotificationService.trigger({
+          tenantId: tId,
+          branchId: m.branchId,
+          category: NotificationCategory.MEMBERSHIP,
+          eventType: 'MEMBERSHIP_ASSIGNED',
+          priority: NotificationPriority.MEDIUM,
+          title: `Membership Assigned: ${m.planSnapshot.name}`,
+          message: `Membership ${m.membershipNumber} (${m.planSnapshot.name}, ${amountStr}) assigned with invoice ${inv.invoiceNumber}.`,
+          actionUrl: '/memberships',
+          entityType: 'Membership',
+          entityId: m._id.toString(),
+          idempotencyKey: `mem_assign_staff_${m._id.toString()}`,
+          target: {
+            type: 'TENANT_STAFF',
+            roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER, TenantRole.RECEPTIONIST]
+          }
+        });
+        void NotificationService.trigger({
+          tenantId: tId,
+          branchId: m.branchId,
+          category: NotificationCategory.MEMBERSHIP,
+          eventType: 'MEMBERSHIP_ASSIGNED',
+          priority: NotificationPriority.MEDIUM,
+          title: `Membership Activated: ${m.planSnapshot.name}`,
+          message: `Your ${m.planSnapshot.name} membership (${m.membershipNumber}) is ${m.status.toLowerCase()}. Invoice ${inv.invoiceNumber} (${amountStr}) has been generated.`,
+          actionUrl: '/memberships',
+          entityType: 'Membership',
+          entityId: m._id.toString(),
+          idempotencyKey: `mem_assign_cust_${m._id.toString()}`,
+          target: { type: 'CUSTOMER', customerId: m.customerId }
+        });
+        if (inv && inv.outstandingBalance > 0) {
+          void ManualUpiService.autoTriggerForInvoice({
+            tenantId: tId,
+            branchId: m.branchId,
+            invoiceId: inv._id,
+            actorId: userId,
+            isMembership: true
+          });
+        }
+      }
+
       return result!;
     } catch (error: any) {
       if (input.idempotencyKey) {
@@ -357,7 +410,7 @@ export class CustomerMembershipService {
     }
 
     const session = await mongoose.startSession();
-    let result: { membership: ICustomerMembership; invoice: any };
+    let result: { membership: ICustomerMembership; invoice: any } | undefined;
 
     try {
       await session.withTransaction(async () => {
@@ -594,6 +647,52 @@ export class CustomerMembershipService {
         result = { membership: newMembership, invoice };
       });
 
+      if (result) {
+        const committed = result as { membership: ICustomerMembership; invoice: any };
+        const { membership: m, invoice: inv } = committed;
+        const amountStr = NotificationService.formatInrFromPaise(m.totalAmount);
+        void NotificationService.trigger({
+          tenantId: tId,
+          branchId: m.branchId,
+          category: NotificationCategory.MEMBERSHIP,
+          eventType: 'MEMBERSHIP_RENEWED',
+          priority: NotificationPriority.MEDIUM,
+          title: `Membership Renewed: ${m.planSnapshot.name}`,
+          message: `Membership ${m.membershipNumber} renewed (${amountStr}). Invoice ${inv.invoiceNumber} created.`,
+          actionUrl: '/memberships',
+          entityType: 'Membership',
+          entityId: m._id.toString(),
+          idempotencyKey: `mem_renew_staff_${m._id.toString()}`,
+          target: {
+            type: 'TENANT_STAFF',
+            roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER]
+          }
+        });
+        void NotificationService.trigger({
+          tenantId: tId,
+          branchId: m.branchId,
+          category: NotificationCategory.MEMBERSHIP,
+          eventType: 'MEMBERSHIP_RENEWED',
+          priority: NotificationPriority.MEDIUM,
+          title: `Membership Renewed: ${m.planSnapshot.name}`,
+          message: `Your ${m.planSnapshot.name} membership has been renewed (${m.membershipNumber}).`,
+          actionUrl: '/memberships',
+          entityType: 'Membership',
+          entityId: m._id.toString(),
+          idempotencyKey: `mem_renew_cust_${m._id.toString()}`,
+          target: { type: 'CUSTOMER', customerId: m.customerId }
+        });
+        if (inv && inv.outstandingBalance > 0) {
+          void ManualUpiService.autoTriggerForInvoice({
+            tenantId: tId,
+            branchId: m.branchId,
+            invoiceId: inv._id,
+            actorId: userId,
+            isMembership: true
+          });
+        }
+      }
+
       return result!;
     } catch (error: any) {
       if (input.idempotencyKey) {
@@ -642,6 +741,34 @@ export class CustomerMembershipService {
     membership.updatedBy = userId;
 
     await membership.save();
+
+    void NotificationService.trigger({
+      tenantId,
+      branchId: membership.branchId,
+      category: NotificationCategory.MEMBERSHIP,
+      eventType: 'MEMBERSHIP_ON_HOLD',
+      priority: NotificationPriority.MEDIUM,
+      title: `Membership Put On Hold: ${membership.membershipNumber}`,
+      message: `${membership.planSnapshot.name} membership (${membership.membershipNumber}) was placed on hold.`,
+      actionUrl: '/memberships',
+      entityType: 'Membership',
+      entityId: membership._id.toString(),
+      target: { type: 'CUSTOMER', customerId: membership.customerId }
+    });
+    void NotificationService.trigger({
+      tenantId,
+      branchId: membership.branchId,
+      category: NotificationCategory.MEMBERSHIP,
+      eventType: 'MEMBERSHIP_ON_HOLD',
+      priority: NotificationPriority.LOW,
+      title: `Membership On Hold: ${membership.membershipNumber}`,
+      message: `${membership.planSnapshot.name} (${membership.membershipNumber}) placed on hold.`,
+      actionUrl: '/memberships',
+      entityType: 'Membership',
+      entityId: membership._id.toString(),
+      target: { type: 'TENANT_STAFF', roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER] }
+    });
+
     return membership;
   }
 
@@ -679,6 +806,21 @@ export class CustomerMembershipService {
     membership.updatedBy = userId;
 
     await membership.save();
+
+    void NotificationService.trigger({
+      tenantId,
+      branchId: membership.branchId,
+      category: NotificationCategory.MEMBERSHIP,
+      eventType: 'MEMBERSHIP_REACTIVATED',
+      priority: NotificationPriority.MEDIUM,
+      title: `Membership Reactivated: ${membership.membershipNumber}`,
+      message: `Your ${membership.planSnapshot.name} membership (${membership.membershipNumber}) has been reactivated.`,
+      actionUrl: '/memberships',
+      entityType: 'Membership',
+      entityId: membership._id.toString(),
+      target: { type: 'CUSTOMER', customerId: membership.customerId }
+    });
+
     return membership;
   }
 
@@ -709,6 +851,36 @@ export class CustomerMembershipService {
     membership.updatedBy = userId;
 
     await membership.save();
+
+    void NotificationService.trigger({
+      tenantId,
+      branchId: membership.branchId,
+      category: NotificationCategory.MEMBERSHIP,
+      eventType: 'MEMBERSHIP_CANCELLED',
+      priority: NotificationPriority.HIGH,
+      title: `Membership Cancelled: ${membership.membershipNumber}`,
+      message: `${membership.planSnapshot.name} (${membership.membershipNumber}) has been cancelled.`,
+      actionUrl: '/memberships',
+      entityType: 'Membership',
+      entityId: membership._id.toString(),
+      idempotencyKey: `mem_cancel_cust_${membership._id.toString()}`,
+      target: { type: 'CUSTOMER', customerId: membership.customerId }
+    });
+    void NotificationService.trigger({
+      tenantId,
+      branchId: membership.branchId,
+      category: NotificationCategory.MEMBERSHIP,
+      eventType: 'MEMBERSHIP_CANCELLED',
+      priority: NotificationPriority.MEDIUM,
+      title: `Membership Cancelled: ${membership.membershipNumber}`,
+      message: `${membership.planSnapshot.name} (${membership.membershipNumber}) was cancelled.`,
+      actionUrl: '/memberships',
+      entityType: 'Membership',
+      entityId: membership._id.toString(),
+      idempotencyKey: `mem_cancel_staff_${membership._id.toString()}`,
+      target: { type: 'TENANT_STAFF', roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER] }
+    });
+
     return membership;
   }
 
@@ -926,6 +1098,16 @@ export class CustomerMembershipService {
       membership.currentBillingPeriod = nextBillingPeriod;
       membership.updatedBy = userId;
       await membership.save();
+    }
+
+    if (invoice && invoice.outstandingBalance > 0) {
+      void ManualUpiService.autoTriggerForInvoice({
+        tenantId: tId,
+        branchId: membership.branchId,
+        invoiceId: invoice._id,
+        actorId: userId,
+        isMembership: true
+      });
     }
 
     return { membership, invoice };

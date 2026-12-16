@@ -4,7 +4,8 @@ import { ResponseUtil } from '../../shared/utils/response';
 import {
   createCustomChargeSchema,
   updateCustomChargeSchema,
-  customChargeQuerySchema
+  customChargeQuerySchema,
+  assignCustomChargeSchema
 } from './customCharge.validation';
 
 export class CustomChargeController {
@@ -69,6 +70,25 @@ export class CustomChargeController {
         req.user!._id
       );
       return ResponseUtil.success(res, charge, 'Custom charge deactivated successfully');
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  public static async assignCharge(req: Request, res: Response, next: NextFunction) {
+    try {
+      const validated = assignCustomChargeSchema.parse(req.body);
+      const result = await CustomChargeService.assignChargeToCustomer(
+        req.tenantId!,
+        req.user!._id,
+        validated
+      );
+      return ResponseUtil.success(
+        res,
+        result,
+        'Custom charge assigned and invoice generated successfully',
+        result.isIdempotentReplay ? 200 : 201
+      );
     } catch (err) {
       return next(err);
     }

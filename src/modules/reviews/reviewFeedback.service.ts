@@ -6,6 +6,12 @@ import { FeedbackStatus } from '../../shared/enums/review.enum';
 import { AppError } from '../../shared/errors/appError';
 import { ErrorCodes } from '../../shared/errors/errorCodes';
 import { AuditService } from '../../shared/audit/audit.service';
+import { NotificationService } from '../notifications/notification.service';
+import {
+  NotificationCategory,
+  NotificationPriority
+} from '../notifications/notification.enums';
+import { TenantRole } from '../../shared/enums/roles.enum';
 
 export interface ListFeedbackQuery {
   rating?: number;
@@ -207,6 +213,23 @@ export class ReviewFeedbackService {
       },
       ipAddress: clientIp,
       userAgent
+    });
+
+    void NotificationService.trigger({
+      tenantId,
+      branchId: feedback.branchId,
+      category: NotificationCategory.REVIEW,
+      eventType: 'FEEDBACK_STATUS_UPDATED',
+      priority: NotificationPriority.LOW,
+      title: `Feedback Status Updated (${input.status})`,
+      message: `${feedback.rating}-star feedback moved from ${previousStatus} to ${input.status}.`,
+      actionUrl: '/reviews',
+      entityType: 'ReviewFeedback',
+      entityId: feedback._id.toString(),
+      target: {
+        type: 'TENANT_STAFF',
+        roles: [TenantRole.OWNER, TenantRole.ADMIN, TenantRole.MANAGER]
+      }
     });
 
     return feedback;

@@ -118,9 +118,28 @@ npm run dev
 
 ---
 
+## Centralized Notifications & Alerts System
+
+- **Centralized Multi-Channel Engine**: Unified `NotificationService.trigger(...)` pipeline powering **In-App Notifications**, **Email Alerts** (reusing `EmailService` with `notificationTemplate` HTML/text templates and delivery tracking via `NotificationDeliveryModel`), and a future-ready **WhatsApp Channel Interface** (`IWhatsAppProvider` without fake delivery).
+- **Comprehensive Business Event Coverage**: Automated non-blocking, idempotent triggers across Memberships (assigned, renewed, hold, reactivated, cancelled), Payments & Refunds (received, partial, verification failed, gateway failed, refunded), Invoices (generated, voided), Attendance (check-in, check-out, QR device scan, manual close, corrections), Customers (manual/QR registration, activation, archival), Electricity (reading recorded, invoice generated, corrected), Reviews & Feedback (ratings, high-priority negative alerts, status updates), and Platform/Super Admin governance (new tenant onboarding, suspension, reactivation).
+- **Distributed Scheduler & Deduplication**: `NotificationReminderJob` runs inside `BackgroundScheduler` with `DistributedLock` and compound `idempotencyKey` unique indexes for membership expiries (7d, 3d, 1d, 0d, expired), overdue invoices/electricity bills, incomplete >16h attendance sessions, unresolved >48h feedback, trial/subscription expiry warnings, and automatic exponential-backoff email retries.
+- **Role, Tenant, Branch & Security Controls**: Strict recipient scoping (`STAFF_USER`, `CUSTOMER`, and isolated `SUPER_ADMIN` platform inbox), RBAC enforcement for tenant-wide defaults (`routineAttendanceAlertsEnabled`), locked non-suppressible `SECURITY` and critical billing/suspension alerts, sensitive-field metadata redaction, and safe internal `actionUrl` open-redirect validation.
+
+---
+
+## Manual UPI Payment Collection & Verification System
+
+- **Tenant & Branch UPI Configuration (`/api/v1/payment-methods`)**: Configure business-wide default and branch-specific UPI VPAs (`@okaxis`, `@ybl`, etc.), payee display names, dynamic NPCI `upi://pay` QR generation (`am` formatted from integer paise), or private static QR uploads (`PNG`/`JPEG`/`WebP`).
+- **Automated Payment Requests (`/api/v1/payment-requests`)**: Automatically generates and emails secure SHA-256 hashed payment links on membership assignments/renewals, billing cycles, custom charges, and electricity invoices when an active UPI configuration exists, plus manual generation, resending, cancellation, and reminder embedding.
+- **Public Customer Payment Portal (`/api/v1/public/payment/:token`)**: Token-validated mobile payment flow returning exact invoice balance, NPCI UPI deep link data, proof submission via streaming multipart upload with magic-byte validation (`5MB` max), and short-lived HMAC-SHA256 signed media previews.
+- **Staff Verification Workflow (`/api/v1/payment-proofs`)**: Pending verification queue, screenshot inspection, `UNDER_REVIEW`, `APPROVE` (atomic claim triggering `PaymentService.recordManualPayment` ledger & receipt in integer paise, supporting partial payments), and `REJECT` with required reason while keeping the payment link open for resubmission.
+
+---
+
 ## Documentation
 
 Comprehensive architectural and implementation guides are available in the [`docs/`](file:///Users/abhhiolics/Desktop/mbackend/docs) directory:
+- [Manual UPI Payment Collection & Verification Guide](file:///Users/abhhiolics/Desktop/mbackend/docs/MANUAL_UPI_PAYMENTS.md)
 
 - [Phase 6 Final Audit Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_6_FINAL_AUDIT.md)
 - [Phase 6 Completion Report](file:///Users/abhhiolics/Desktop/mbackend/docs/PHASE_6_COMPLETION_REPORT.md)

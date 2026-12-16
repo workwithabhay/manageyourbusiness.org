@@ -15,6 +15,7 @@ export interface ISafeAttendanceQrResponse {
   branchName?: string;
   name: string;
   code: string;
+  mode: 'PRINTED' | 'DYNAMIC';
   status: AttendanceQrStatus;
   expiresAt?: Date;
   rotatedAt?: Date;
@@ -88,6 +89,7 @@ export class AttendanceQrService {
       branchId: bId,
       name: input?.name || `${branch.name} - Attendance QR`,
       code,
+      mode: input?.mode || 'PRINTED',
       tokenHash,
       status: AttendanceQrStatus.ACTIVE,
       expiresAt: input?.expiresAt ? new Date(input.expiresAt) : undefined,
@@ -117,6 +119,7 @@ export class AttendanceQrService {
         branchName: branch.name,
         name: qrDoc.name,
         code: qrDoc.code,
+        mode: qrDoc.mode || 'PRINTED',
         status: qrDoc.status,
         expiresAt: qrDoc.expiresAt,
         rotatedAt: qrDoc.rotatedAt,
@@ -164,6 +167,7 @@ export class AttendanceQrService {
       branchId: existingQr.branchId,
       name: input?.name || existingQr.name,
       code,
+      mode: input?.mode || existingQr.mode || 'PRINTED',
       tokenHash,
       status: AttendanceQrStatus.ACTIVE,
       expiresAt: input?.expiresAt ? new Date(input.expiresAt) : existingQr.expiresAt,
@@ -192,6 +196,7 @@ export class AttendanceQrService {
         branchName: branch?.name,
         name: newQr.name,
         code: newQr.code,
+        mode: newQr.mode || 'PRINTED',
         status: newQr.status,
         expiresAt: newQr.expiresAt,
         rotatedAt: newQr.rotatedAt,
@@ -246,6 +251,7 @@ export class AttendanceQrService {
       branchId: qr.branchId.toString(),
       name: qr.name,
       code: qr.code,
+      mode: qr.mode || 'PRINTED',
       status: qr.status,
       expiresAt: qr.expiresAt,
       rotatedAt: qr.rotatedAt,
@@ -279,6 +285,7 @@ export class AttendanceQrService {
       branchName: (q.branchId as any)?.name,
       name: q.name,
       code: q.code,
+      mode: q.mode || 'PRINTED',
       status: q.status,
       expiresAt: q.expiresAt,
       rotatedAt: q.rotatedAt,
@@ -314,6 +321,7 @@ export class AttendanceQrService {
       branchName: (qr.branchId as any)?.name,
       name: qr.name,
       code: qr.code,
+      mode: qr.mode || 'PRINTED',
       status: qr.status,
       expiresAt: qr.expiresAt,
       rotatedAt: qr.rotatedAt,
@@ -358,6 +366,94 @@ export class AttendanceQrService {
     }
 
     return qr;
+  }
+
+  /**
+   * Validates a scanned QR token for an authenticated tenant user (customer or staff)
+   * and returns safe branch + geofence policy metadata without exposing tokenHash.
+   */
+  public static async validateQrForCustomer(
+    tenantId: string | Types.ObjectId,
+    rawToken: string
+  ) {
+    const tId = new Types.ObjectId(tenantId.toString());
+    const qr = await this.verifyQrToken(rawToken);
+
+    if (!qr.tenantId.equals(tId)) {
+      throw new AppError(
+        403,
+        'The scanned QR code belongs to a different organization.',
+        ErrorCodes.CROSS_TENANT_ACCESS_DENIED
+      );
+    }
+
+    const branch = await BranchModel.findOne({ _id: qr.branchId, tenantId: tId });
+    if (!branch || branch.status !== 'ACTIVE') {
+      throw new NotFoundError('Branch not found or inactive.', ErrorCodes.RESOURCE_NOT_FOUND);
+    }
+
+    const coordinatesConfigured =
+      typeof branch.geofence?.latitude === 'number' &&
+      typeof branch.geofence?.longitude === 'number';
+
+    return {
+      valid: true,
+      qr: {
+        _id: qr._id.toString(),
+        name: qr.name,
+        code: qr.code,
+        mode: qr.mode || 'PRINTED',
+        status: qr.status,
+        expiresAt: qr.expiresAt
+      },
+      branch: {
+        _id: branch._id.toString(),
+        name: branch.name,
+        isDefault: branch.isDefault,
+        locationPolicy: branch.geofence?.locationPolicy,
+        locationVerificationEnabled: branch.geofence?.locationVerificationEnabled ?? true,
+        geofenceRadiusMeters: branch.geofence?.geofenceRadiusMeters ?? 150,
+        maximumAllowedAccuracyMeters: branch.geofence?.maximumAllowedAccuracyMeters ?? 100,
+        coordinatesConfigured
+      }
+    };
+  }
+
+  /**
+   * Public QR validation for passwordless customer scanner (derives tenant from QR).
+   */
+  public static async verifyQrForPublic(rawToken: string) {
+    const qr = await this.verifyQrToken(rawToken);
+    const branch = await BranchModel.findOne({ _id: qr.branchId, tenantId: qr.tenantId });
+    if (!branch || branch.status !== 'ACTIVE') {
+      throw new NotFoundError('Branch not found or inactive.', ErrorCodes.RESOURCE_NOT_FOUND);
+    }
+
+    const coordinatesConfigured =
+      typeof branch.geofence?.latitude === 'number' &&
+      typeof branch.geofence?.longitude === 'number';
+
+    return {
+      valid: true,
+      qr: {
+        _id: qr._id.toString(),
+        name: qr.name,
+        code: qr.code,
+        mode: qr.mode || 'PRINTED',
+        status: qr.status,
+        expiresAt: qr.expiresAt
+      },
+      branch: {
+        _id: branch._id.toString(),
+        name: branch.name,
+        isDefault: branch.isDefault,
+        locationPolicy: branch.geofence?.locationPolicy,
+        locationVerificationEnabled: branch.geofence?.locationVerificationEnabled ?? true,
+        geofenceRadiusMeters: branch.geofence?.geofenceRadiusMeters ?? 150,
+        maximumAllowedAccuracyMeters: branch.geofence?.maximumAllowedAccuracyMeters ?? 100,
+        coordinatesConfigured
+      }
+    };
   }
 }
 

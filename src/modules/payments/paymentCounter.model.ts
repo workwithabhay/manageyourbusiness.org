@@ -3,7 +3,7 @@ import { Schema, model, Document, Types } from 'mongoose';
 export interface IPaymentCounter extends Document {
   tenantId: Types.ObjectId;
   period: string; // e.g. "2026"
-  type: 'PAYMENT' | 'RECEIPT';
+  type: 'PAYMENT' | 'RECEIPT' | 'PAYMENT_REQUEST';
   seq: number;
 }
 
@@ -22,7 +22,7 @@ const paymentCounterSchema = new Schema<IPaymentCounter>(
     type: {
       type: String,
       required: true,
-      enum: ['PAYMENT', 'RECEIPT']
+      enum: ['PAYMENT', 'RECEIPT', 'PAYMENT_REQUEST']
     },
     seq: {
       type: Number,

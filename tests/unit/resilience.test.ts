@@ -45,6 +45,36 @@ describe('Unit Tests: Resilience, Environment Validation & Job Safety', () => {
     }
   });
 
+  it('parses string boolean env flags ("false" / "true") accurately for SMTP_SECURE and COOKIE_SECURE', () => {
+    const baseConfig = {
+      NODE_ENV: 'development',
+      MONGODB_URI: 'mongodb://localhost:27017/dev_db',
+      JWT_ACCESS_SECRET: 'dev-access-secret-minimum-32-chars-long',
+      JWT_REFRESH_SECRET: 'dev-refresh-secret-minimum-32-chars-long',
+      SUPER_ADMIN_EMAIL: 'admin@dev.com',
+      SMTP_SECURE: 'false',
+      COOKIE_SECURE: 'false'
+    };
+
+    const falseResult = envSchema.safeParse(baseConfig);
+    expect(falseResult.success).toBe(true);
+    if (falseResult.success) {
+      expect(falseResult.data.SMTP_SECURE).toBe(false);
+      expect(falseResult.data.COOKIE_SECURE).toBe(false);
+    }
+
+    const trueResult = envSchema.safeParse({
+      ...baseConfig,
+      SMTP_SECURE: 'true',
+      COOKIE_SECURE: 'true'
+    });
+    expect(trueResult.success).toBe(true);
+    if (trueResult.success) {
+      expect(trueResult.data.SMTP_SECURE).toBe(true);
+      expect(trueResult.data.COOKIE_SECURE).toBe(true);
+    }
+  });
+
   it('DistributedLock acquires lease and prevents concurrent lock acquisition', async () => {
     const lockName = `test_lock_${Date.now()}`;
     const owner1 = 'worker_node_1';
