@@ -63,7 +63,7 @@ const startServer = async () => {
   }
 };
 
-if (require.main === module || !process.env.VITEST) {
+if ((require.main === module || !process.env.VITEST) && process.env.VERCEL !== '1') {
   startServer();
 }
 

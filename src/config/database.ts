@@ -26,9 +26,10 @@ export class DatabaseConnection {
     });
 
     try {
+      const isServerless = process.env.VERCEL === '1';
       const conn = await mongoose.connect(uri, {
-        maxPoolSize: 50,
-        minPoolSize: 5,
+        maxPoolSize: isServerless ? 10 : 50,
+        minPoolSize: isServerless ? 0 : 5,
         serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 45000,
         autoIndex: env.NODE_ENV !== 'production' // in production, indexes are created via migration/seed

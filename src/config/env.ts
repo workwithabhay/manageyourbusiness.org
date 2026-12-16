@@ -66,7 +66,11 @@ const baseEnvSchema = z.object({
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
 
-  PRIVATE_STORAGE_DIR: z.string().default(path.resolve(process.cwd(), 'storage/private')),
+  PRIVATE_STORAGE_DIR: z.string().default(
+    process.env.VERCEL === '1'
+      ? path.resolve('/tmp', 'storage/private')
+      : path.resolve(process.cwd(), 'storage/private')
+  ),
   PAYMENT_PROOF_MAX_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024),
   PAYMENT_LINK_EXPIRY_HOURS: z.coerce.number().int().positive().default(168),
   MEDIA_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().positive().default(300),
@@ -189,7 +193,7 @@ const parseResult = envSchema.safeParse(process.env);
 if (!parseResult.success) {
   console.error('❌ Environment validation failed:');
   console.error(JSON.stringify(parseResult.error.format(), null, 2));
-  if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV !== 'test' && process.env.VERCEL !== '1') {
     process.exit(1);
   }
   throw new Error('Environment validation failed');
